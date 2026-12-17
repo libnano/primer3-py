@@ -259,19 +259,35 @@ class CustomBuildExt(_build_ext):
 
     def build_extensions(self):
         # libprimer3.cc is C++11, all other files are C. `extra_compile_args`
-        # would pass the option to the C files, too, which is an error in
-        # some compilers. The Windows compiler needs no option.
-        if self.compiler.compiler_type == 'unix':
-            compile_one = self.compiler._compile
+        # would pass the options to the C files too, so the C++ file is
+        # compiled on its own with its options:
+        # - gcc and clang: C++11
+        # - Microsoft compiler: <iso646.h>, which defines the operators that
+        #   Primer3 writes as words (`or`, `and`, `not`)
+        cc_args = (
+            ['/FIiso646.h'] if self.compiler.compiler_type == 'msvc' else
+            ['-std=c++11']
+        )
+        compile_all = self.compiler.compile
 
-            def _compile(obj, src, ext, cc_args, extra_postargs, pp_opts):
-                if ext == '.cc':
-                    extra_postargs = [*(extra_postargs or []), '-std=c++11']
-                return compile_one(
-                    obj, src, ext, cc_args, extra_postargs, pp_opts,
+        def compile(sources, *args, extra_postargs=None, **kwargs):
+            cc_sources = [src for src in sources if src.endswith('.cc')]
+            c_sources = [src for src in sources if not src.endswith('.cc')]
+            objects = []
+            if c_sources:
+                objects += compile_all(
+                    c_sources, *args, extra_postargs=extra_postargs, **kwargs,
                 )
+            if cc_sources:
+                objects += compile_all(
+                    cc_sources,
+                    *args,
+                    extra_postargs=[*(extra_postargs or []), *cc_args],
+                    **kwargs,
+                )
+            return objects
 
-            self.compiler._compile = _compile
+        self.compiler.compile = compile
         super().build_extensions()
 
 
