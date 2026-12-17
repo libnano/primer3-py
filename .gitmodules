@@ -1,0 +1,4 @@
+[submodule "third_party/primer3"]
+	path = primer3/src/primer3
+	url = https://github.com/libnano/primer3.git
+	branch = primer3-py-integration

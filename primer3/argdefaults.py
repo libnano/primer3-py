@@ -27,7 +27,7 @@ from typing import (
 )
 
 LOCAL_DIR = os.path.dirname(os.path.realpath(__file__))
-LIBPRIMER3_DIR = os.path.join(LOCAL_DIR, 'src', 'libprimer3')
+LIBPRIMER3_DIR = os.path.join(LOCAL_DIR, 'src', 'primer3', 'src')
 
 
 @dataclasses.dataclass()

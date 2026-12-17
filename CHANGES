@@ -1,5 +1,35 @@
 # Changelog
 
+## Unreleased
+
+- **Use Primer3 3.0 (in development) as a git submodule** in
+  `primer3/src/primer3` instead of a modified copy of v2.6.1. Clone with
+  `--recurse-submodules`, or run `git submodule update --init`.
+- **Results change**, because Primer3 3.0 corrects thermodynamic parameters and
+  the search for structures. See "release 3.0.0" in
+  `primer3/src/primer3/src/release_notes.txt`.
+  - Values of `calc_hairpin`, `calc_homodimer`, `calc_heterodimer` and
+    `calc_end_stability` change, and `design_primers` can pick other primers.
+    Nearly every sequence has a hairpin now, often with a low Tm. `calc_tm` is
+    not affected.
+  - `ascii_structure` and `ascii_structure_lines` have a new format: a line with
+    the values, then the drawing of the structure.
+  - DMSO and formamide also correct the Tm of hairpins and dimers.
+- Output of `design_primers`:
+  - Tags that end with `_STUCT` end with `_STRUCT`.
+  - `PRIMER_INTERNAL_{i}_LIBRARY_MISPRIMING` is `..._LIBRARY_MISHYB`.
+  - `PROBLEMS` values are `str` instead of `bytes`.
+  - `PRIMER_{LEFT,RIGHT,PAIR}_{i}_TEMPLATE_MISPRIMING` are new in the default
+    output.
+  - `PRIMER_STOP_CODON_POSITION` counts from the first base index.
+  - Warnings from reading the arguments are part of `PRIMER_WARNING`.
+- `PRIMER_THERMODYNAMIC_PARAMETERS_PATH` applies only to the design it is passed
+  to. It used to change all later calculations in the process.
+- Fix a memory leak in designs with template masking, and support masking on
+  Windows.
+- Cython API: `_ThermoAnalysis.calc_*_c` methods no longer have the argument
+  `c_ascii_structure`.
+
 ## Version 2.4.0 (October 21, 2026)
 
 - Backport bug fixes made to the Primer3 `main` branch after v2.6.1 onto the

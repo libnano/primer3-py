@@ -19,7 +19,7 @@ tests.test_threadsafe
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Unit tests for the :class:`thermoanalysis.ThermoAnalysis` calls are thread-safe
-using the new `thalflex` code
+using the Primer3 `thal` code
 
 NOTE: It's challenging to get a race condition to compromise thread safety
 as the thal() calls are very fast

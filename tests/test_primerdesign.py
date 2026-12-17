@@ -26,7 +26,9 @@ from __future__ import print_function
 
 import os
 import random
+import shutil
 import sys
+import tempfile
 import time
 import unittest
 from typing import Any
@@ -569,12 +571,12 @@ class TestDesignBindings(unittest.TestCase):
 
         self.assertAlmostEqual(
             result['PRIMER_PAIR_0_PENALTY'],
-            1.37323,
+            1.50903,
             places=4,
         )
         self.assertAlmostEqual(
             result['PRIMER_PAIR'][0]['PENALTY'],
-            1.37323,
+            1.50903,
             places=4,
         )
         self.assertEqual(len(result['PRIMER_PAIR']), 5)
@@ -584,8 +586,8 @@ class TestDesignBindings(unittest.TestCase):
         self.assertEqual(result['PRIMER_LEFT'][0]['COORDS'], [46, 21])
         self.assertEqual(len(result['PRIMER_LEFT']), 5)
 
-        self.assertEqual(result['PRIMER_RIGHT_0'], [132, 20])
-        self.assertEqual(result['PRIMER_RIGHT'][0]['COORDS'], [132, 20])
+        self.assertEqual(result['PRIMER_RIGHT_0'], [139, 20])
+        self.assertEqual(result['PRIMER_RIGHT'][0]['COORDS'], [139, 20])
         self.assertEqual(len(result['PRIMER_RIGHT']), 5)
 
         self.assertEqual(result['PRIMER_INTERNAL_0'], [69, 24])
@@ -656,7 +658,6 @@ class TestDesignBindings(unittest.TestCase):
     def test_overlap_junction_list_bounds(self):
         '''An overlap-junction list longer than PR_MAX_INTERVAL_ARRAY (200)
         must be rejected rather than overrunning the fixed seq_args array.
-        See docs/included_primer3_modifications.md (read_boulder.c).
         '''
         seq_args = {
             'SEQUENCE_ID': 'MH1000',
@@ -721,8 +722,7 @@ class TestDesignBindings(unittest.TestCase):
         requested size range is reported as a warning (and yields no pairs)
         instead of being silently narrowed to nonsense. A region pair whose
         largest possible product is exactly the requested size is still
-        accepted. See docs/included_primer3_modifications.md
-        (libprimer3flex.c, _optimize_ok_regions_list).
+        accepted.
         '''
         seq_args = {
             'SEQUENCE_ID': 'okreg',
@@ -753,8 +753,8 @@ class TestDesignBindings(unittest.TestCase):
         bad = _design([[238, 20, 400, 20]])
         self.assertEqual(
             bad['PRIMER_WARNING'],
-            'PAIR_OK_REGIONS[238,20,400,20] does not allow products of '
-            '200-200bp',
+            'SEQUENCE_PRIMER_PAIR_OK_REGION_LIST[238,20,400,20] does not allow '
+            'products of 200-200bp',
         )
         self.assertEqual(bad['PRIMER_PAIR_NUM_RETURNED'], 0)
 
@@ -772,8 +772,8 @@ class TestDesignBindings(unittest.TestCase):
         mixed = _design([[238, 20, 400, 20], [238, 20, 418, 20]])
         self.assertEqual(
             mixed['PRIMER_WARNING'],
-            'PAIR_OK_REGIONS[238,20,400,20] does not allow products of '
-            '200-200bp',
+            'SEQUENCE_PRIMER_PAIR_OK_REGION_LIST[238,20,400,20] does not allow '
+            'products of 200-200bp',
         )
         mixed_pairs = _designed_pairs(mixed)
         self.assertEqual(len(mixed_pairs), 1)
@@ -840,12 +840,40 @@ class TestDesignBindings(unittest.TestCase):
                 self.assertGreaterEqual(pair[2], 100)
                 self.assertLessEqual(pair[2], 300)
 
+    def test_thermodynamic_parameters_are_restored(self):
+        '''The tables loaded with PRIMER_THERMODYNAMIC_PARAMETERS_PATH belong
+        to the process. They must not be used after the design.
+        '''
+        seq = 'GCGCCGAAGGCGC'
+        expected = bindings.calc_hairpin(seq).tm
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            params_dir = os.path.join(tmp_dir, 'params')
+            shutil.copytree(
+                os.path.join(argdefaults.LIBPRIMER3_DIR, 'primer3_config'),
+                params_dir,
+            )
+            # Change a value that the hairpin above uses
+            with open(os.path.join(params_dir, 'stack.dh')) as fd:
+                values = fd.read()
+            changed = values.replace('-9800', '-5000')
+            self.assertNotEqual(values, changed)
+            with open(os.path.join(params_dir, 'stack.dh'), 'w') as fd:
+                fd.write(changed)
+            args = {'SEQUENCE_TEMPLATE': _random_template()}
+            default = bindings.design_primers(args, {})
+            loaded = bindings.design_primers(
+                args,
+                # The path must end with a separator
+                {'PRIMER_THERMODYNAMIC_PARAMETERS_PATH': params_dir + os.sep},
+            )
+        self.assertNotEqual(default, loaded)
+        self.assertEqual(bindings.calc_hairpin(seq).tm, expected)
+        self.assertEqual(bindings.design_primers(args, {}), default)
+
     def test_first_base_index_interval_start_clamped(self):
         '''An interval start below PRIMER_FIRST_BASE_INDEX is clamped to the
         first base instead of going negative (which used to trigger a
-        spurious "outside of INCLUDED_REGION" warning). See
-        docs/included_primer3_modifications.md (libprimer3flex.c,
-        _check_and_adjust_1_interval).
+        spurious "outside of INCLUDED_REGION" warning).
         '''
         seq_args = {
             'SEQUENCE_ID': 'firstbase',
@@ -888,7 +916,11 @@ class TestDesignBindings(unittest.TestCase):
             # An interval starting at 0 with first_base_index=1 is clamped
             # to the first base, i.e. behaves like starting at 1.
             clamped = _design(1, **{tag: below_first})
-            self.assertIsNone(clamped.get('PRIMER_WARNING'), msg=msg)
+            self.assertEqual(
+                clamped.get('PRIMER_WARNING'),
+                f'{tag} starts before the sequence',
+                msg=msg,
+            )
             self.assertEqual(
                 _designed_pairs(clamped), _designed_pairs(ref), msg=msg,
             )
@@ -906,7 +938,10 @@ class TestDesignBindings(unittest.TestCase):
                 self.assertEqual(p0[2:], p1[2:], msg=msg)
 
         target = _design(1, SEQUENCE_TARGET=[[0, 10]])
-        self.assertIsNone(target.get('PRIMER_WARNING'))
+        self.assertEqual(
+            target.get('PRIMER_WARNING'),
+            'SEQUENCE_TARGET starts before the sequence',
+        )
 
     def test_PRIMER_SECONDARY_STRUCTURE_ALIGNMENT(self):
         '''Ensure all result pointers are initialized to NULL.

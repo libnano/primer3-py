@@ -26,8 +26,12 @@ from __future__ import print_function
 
 import math
 import random
+import re
 import unittest
-from typing import Any
+from typing import (
+    Any,
+    Optional,
+)
 
 from primer3 import (
     bindings,
@@ -116,10 +120,32 @@ class TestLowLevelBindings(unittest.TestCase):
         # self.annealing_temp_c = -10.0  # see oligotm_main.c
         # self.max_nn_length = 60
 
+    def check_drawing(self, res, seq1: str, seq2: Optional[str]) -> None:
+        '''Check the drawing of a structure: the values in the first line and,
+        for dimers, the two strands around the base pairs
+        '''
+        lines = res.ascii_structure_lines
+        self.assertTrue(
+            lines[0].startswith(f'Tm: {res.tm:.1f}\N{DEGREE SIGN}C  dG: '),
+        )
+        self.assertNotIn('\\n', res.ascii_structure)
+        self.assertNotIn('U+', res.ascii_structure)
+        self.assertIn('|', res.ascii_structure)
+        if seq2 is not None:
+            self.assertEqual(len(lines), 4)
+            self.assertEqual(
+                re.sub('[^ACGT]', '', lines[1]), seq1,
+            )
+            self.assertEqual(
+                re.sub('[^ACGT]', '', lines[3]), seq2[::-1],
+            )
+
     def test_calc_tm(self) -> None:
         '''Test basic calc_tm input'''
         for _ in range(100):
             self.rand_args()
+            # The limit of `oligotm`
+            self.seq1 = self.seq1[:36]
             binding_tm = bindings.calc_tm(
                 seq=self.seq1,
                 mv_conc=self.mv_conc,
@@ -147,7 +173,7 @@ class TestLowLevelBindings(unittest.TestCase):
     def test_calc_tm_short_sequences(self) -> None:
         '''Sequences shorter than 2 nt must return the OLIGOTM_ERROR sentinel
         rather than reading out of bounds (empty) or returning a nonsense Tm
-        (1 nt). See docs/included_primer3_modifications.md (oligotm.c).
+        (1 nt).
         '''
         OLIGOTM_ERROR = -999999.9999
         for seq in ('', 'A', 'a', b'', b'C'):
@@ -159,10 +185,30 @@ class TestLowLevelBindings(unittest.TestCase):
         # A 2-nt sequence is still computed normally (not the sentinel).
         self.assertGreater(bindings.calc_tm('AT'), OLIGOTM_ERROR)
 
+    def test_calc_tm_length_limit(self) -> None:
+        '''The nearest-neighbor model must be used up to ``max_nn_length``.
+        Primer3's own limit is 36 bases; see primer3/src/oligotm_long.c.
+        Expected values are from primer3-py 2.4.0.
+        '''
+        seq = 'ACGTTGCAAC' * 7
+        for length, expected in (
+            (36, 74.5084),
+            (37, 75.7228),
+            (45, 78.2185),
+            (60, 81.5530),
+            (61, 78.7873),  # GC formula
+        ):
+            self.assertAlmostEqual(
+                bindings.calc_tm(seq[:length]),
+                expected,
+                places=3,
+                msg=length,
+            )
+
     def test_calc_tm_owczarzy_length_term(self) -> None:
         '''The length-dependent term of the Owczarzy et al. (2008) Eq. 16
         divalent cation correction must not be dropped by integer division.
-        See docs/included_primer3_modifications.md (oligotm.c) and issue #178.
+        See issue #178.
         '''
         kw: dict[str, Any] = {
             'tm_method': 'santalucia',
@@ -224,12 +270,9 @@ class TestLowLevelBindings(unittest.TestCase):
     def test_thermo_mismatch_stack_constants(self) -> None:
         '''Single-mismatch ("1x1 internal loop") stack enthalpies for AC/TC,
         CT/CA (-10 -> 0 cal/mol) and TA/AA (forbidden -> 4700 cal/mol) must
-        match upstream primer3's corrected stackmm.dh. See
-        docs/included_primer3_modifications.md (thal_parameters.c).
+        match the corrected stackmm.dh.
 
-        Expected values were produced by upstream primer3's ntthal built from
-        the commit that fixed those parameters (d2844b5); each case below is
-        one whose result differs from primer3 2.6.1.
+        Expected values were produced by Primer3's ntthal.
         '''
         kw: dict[str, Any] = {
             'mv_conc': 50.0,
@@ -243,28 +286,28 @@ class TestLowLevelBindings(unittest.TestCase):
             # TA/AA, heterodimer
             (
                 bindings.calc_heterodimer, ('GCGCTAGCGC', 'GCGCAAGCGC'),
-                30.4142, -9822.87, -64200.0, -175.325,
+                30.5630, -9853.88, -64200.0, -175.225,
             ),
             (
                 bindings.calc_heterodimer,
                 ('GCCCGGAAAGACACTA', 'TTTGACTTACC'),
-                -25.0143, -2693.39, -34100.0, -101.263,
+                -23.0732, -1918.09, -38700.0, -118.594,
             ),
             # TA/AA, hairpin (2.6.1 finds no hairpin at all)
             (
                 bindings.calc_hairpin, ('TTCAATGGGCCATAGAA',),
-                27.4000, 824.092, -25800.0, -85.8426,
+                25.0873, 1030.55, -25800.0, -86.5083,
             ),
             # TA/AA, homodimer
             (
                 bindings.calc_homodimer, ('GCTTACCTAAGGCAAGC',),
-                16.5862, -6452.83, -67600.0, -197.154,
+                16.7149, -6483.84, -67600.0, -197.054,
             ),
             # AC/TC and/or CT/CA: -10 -> 0 cal/mol shifts dH by +10 per stack
             (
                 bindings.calc_heterodimer,
                 ('GGCCCTAACACCG', 'ATCGCTGACCAGC'),
-                -44.525, -1338.19, -27700.0, -84.997,
+                -76.4649, -1465.18, -16900.0, -49.7657,
             ),
         )
         for func, args, tm, dg, dh, ds in cases:
@@ -278,9 +321,7 @@ class TestLowLevelBindings(unittest.TestCase):
 
     def test_thermo_triloop_tetraloop_tables(self) -> None:
         '''Hairpins closed by special triloop / tetraloop table entries must
-        still be parsed and scored correctly now that readTLoop no longer
-        writes a NUL terminator one byte past struct triloop/tetraloop::loop.
-        See docs/included_primer3_modifications.md (thal.c).
+        be scored correctly
         '''
         kw: dict[str, Any] = {
             'mv_conc': 50.0,
@@ -291,9 +332,9 @@ class TestLowLevelBindings(unittest.TestCase):
         }
         # (seq, tm, dg, dh, ds) from upstream primer3's ntthal (HAIRPIN).
         cases = (
-            ('GCGCCGAAGGCGC', 95.0595, -6338.76, -40200.0, -109.177),  # CGAAG
-            ('GCGCCAAAAGGCGC', 66.5099, -3231.96, -37200.0, -109.521),  # CAAAAG
-            ('GCGCCGATAGGCGC', 93.3972, -7031.44, -45700.0, -124.677),
+            ('GCGCCGAAGGCGC', 92.8281, -6132.31, -40200.0, -109.843),  # CGAAG
+            ('GCGCCAAAAGGCGC', 71.5852, -4213.61, -42000.0, -121.833),  # CAAAAG
+            ('GCGCCGATAGGCGC', 91.4506, -6824.98, -45700.0, -125.343),
         )
         for seq, tm, dg, dh, ds in cases:
             res = bindings.calc_hairpin(seq, **kw)
@@ -326,14 +367,7 @@ class TestLowLevelBindings(unittest.TestCase):
                 max_loop=self.max_loop,
             )
             self.assertAlmostEqual(binding_res.tm, wrapper_res.tm, 2)
-            print(binding_res.ascii_structure)
-            print()
-            print(wrapper_res.ascii_structure)
-            self.assertEqual(
-                binding_res.ascii_structure,
-                # Replace line endings for windows compat
-                wrapper_res.ascii_structure.replace('\r\n', '\n'),
-            )
+            self.check_drawing(binding_res, self.seq1, None)
 
     def test_calc_homodimer(self) -> None:
         '''Test basic homodimer input'''
@@ -360,15 +394,7 @@ class TestLowLevelBindings(unittest.TestCase):
             )
             self.assertAlmostEqual(binding_res.tm, wrapper_res.tm, 2)
 
-            print(binding_res.ascii_structure)
-            print()
-            print(wrapper_res.ascii_structure)
-
-            self.assertEqual(
-                binding_res.ascii_structure,
-                # Replace line endings for windows compat
-                wrapper_res.ascii_structure.replace('\r\n', '\n'),
-            )
+            self.check_drawing(binding_res, self.seq1, self.seq1)
 
     def test_calc_heterodimer(self) -> None:
         '''Test basic heterodimer input'''
@@ -397,15 +423,7 @@ class TestLowLevelBindings(unittest.TestCase):
             )
             self.assertAlmostEqual(binding_res.tm, wrapper_res.tm, 2)
 
-            print(binding_res.ascii_structure)
-            print()
-            print(wrapper_res.ascii_structure)
-
-            self.assertEqual(
-                binding_res.ascii_structure,
-                # Replace line endings for windows compat
-                wrapper_res.ascii_structure.replace('\r\n', '\n'),
-            )
+            self.check_drawing(binding_res, self.seq1, self.seq2)
             # Ensure that order of sequences does not matter
             binding_12_res = bindings.calc_heterodimer(
                 seq1=self.seq1,
@@ -465,15 +483,7 @@ class TestLowLevelBindings(unittest.TestCase):
         )
         self.assertAlmostEqual(binding_res.tm, wrapper_res.tm, 2)
 
-        print(binding_res.ascii_structure)
-        print()
-        print(wrapper_res.ascii_structure)
-
-        self.assertEqual(
-            binding_res.ascii_structure,
-            # Replace line endings for windows compat
-            wrapper_res.ascii_structure.replace('\r\n', '\n'),
-        )
+        self.check_drawing(binding_res, seq_small, seq_big)
         # Ensure that order of sequences does not matter
         binding_12_res = bindings.calc_heterodimer(
             seq1=seq_small,

@@ -5,8 +5,8 @@
 Primer3-py: simple oligo analysis and primer design
 =========================================================
 
-**Primer3-py** is a collection of Python bindings for a derivative of the
-popular Primer3 C library (version 2.6.1 plus selected upstream bug fixes).
+**Primer3-py** is a collection of Python bindings for the popular Primer3 C
+library, which is included as the git submodule ``primer3/src/primer3``.
 
 See README.md and http://libnano.github.io/primer3-py for more information
 and primer3_test.py for usage examples.
@@ -24,6 +24,7 @@ To install from PyPI::
 
 To install from local source::
 
+  $ git submodule update --init
   $ pip install .
 
 For development installation (editable mode)::
@@ -70,69 +71,36 @@ P3_BUILT = False
 
 PACKAGE_PATH = os.path.abspath(os.path.dirname(__file__))
 MODULE_PATH = pjoin(PACKAGE_PATH, 'primer3')
-SRC_PATH = pjoin(MODULE_PATH, 'src')
-TESTS_PATH = pjoin(MODULE_PATH, 'tests')
-LIBPRIMER3_PATH = pjoin(SRC_PATH, 'libprimer3')
-THERMO_PARAMS_PATH = pjoin(LIBPRIMER3_PATH, 'primer3_config')
-KLIB_PATH = pjoin(LIBPRIMER3_PATH, 'klib')
+# The Primer3 repository (a git submodule) and its source directory
+PRIMER3_PATH = pjoin(MODULE_PATH, 'src', 'primer3')
+LIBPRIMER3_PATH = pjoin(PRIMER3_PATH, 'src')
+# Headers that the Windows compiler lacks
+WINDOWS_COMPAT_PATH = pjoin(MODULE_PATH, 'src', 'windows')
 
-LIBPRIMER3_C_FPS = [
-    rpath(pjoin(LIBPRIMER3_PATH, 'dpal.c')),
-    rpath(pjoin(LIBPRIMER3_PATH, 'libprimer3.c')),
-    rpath(pjoin(LIBPRIMER3_PATH, 'oligotm.c')),
-    rpath(pjoin(LIBPRIMER3_PATH, 'p3_seq_lib.c')),
-    rpath(pjoin(LIBPRIMER3_PATH, 'read_boulder.c')),
-    rpath(pjoin(LIBPRIMER3_PATH, 'thal.c')),
-    rpath(pjoin(LIBPRIMER3_PATH, 'thal_parameters.c')),
-]
+if not os.path.isfile(pjoin(LIBPRIMER3_PATH, 'libprimer3.h')):
+    raise SystemExit(
+        'The Primer3 source code is missing. To get it, run\n'
+        '    git submodule update --init',
+    )
 
-LIBPRIMER3_C_FPS_FLEX = [
-    rpath(pjoin(LIBPRIMER3_PATH, 'dpal.c')),
-    # rpath(pjoin(LIBPRIMER3_PATH, 'libprimer3.c')),
-    rpath(pjoin(LIBPRIMER3_PATH, 'libprimer3flex.c')),  # primer3-py new
-    rpath(pjoin(LIBPRIMER3_PATH, 'oligotm.c')),
-    rpath(pjoin(LIBPRIMER3_PATH, 'p3_seq_lib.c')),
-    rpath(pjoin(LIBPRIMER3_PATH, 'read_boulder.c')),
-    rpath(pjoin(LIBPRIMER3_PATH, 'thalflex.c')),        # primer3-py new
-    rpath(pjoin(LIBPRIMER3_PATH, 'thal_parameters.c')),
-]
-
-LIBPRIMER3_H_FPS = [
-    rpath(pjoin(LIBPRIMER3_PATH, 'amplicontm.h')),
-    rpath(pjoin(LIBPRIMER3_PATH, 'dpal.h')),
-    rpath(pjoin(LIBPRIMER3_PATH, 'format_output.h')),
-    rpath(pjoin(LIBPRIMER3_PATH, 'libprimer3.h')),
-    rpath(pjoin(LIBPRIMER3_PATH, 'libprimer3flex.h')),   # primer3-py new
-    rpath(pjoin(LIBPRIMER3_PATH, 'masker.h')),           # masker.h is required
-    rpath(pjoin(LIBPRIMER3_PATH, 'oligotm.h')),
-    rpath(pjoin(LIBPRIMER3_PATH, 'p3_seq_lib.h')),
-    rpath(pjoin(LIBPRIMER3_PATH, 'print_boulder.h')),
-    rpath(pjoin(LIBPRIMER3_PATH, 'read_boulder.h')),
-    rpath(pjoin(LIBPRIMER3_PATH, 'thal.h')),
-    rpath(pjoin(LIBPRIMER3_PATH, 'thalflex.h')),            # primer3-py new
-    rpath(pjoin(LIBPRIMER3_PATH, 'thalflexsignatures.h')),  # primer3-py new
-    rpath(pjoin(LIBPRIMER3_PATH, 'thal_parameters.h')),
-]
-
-LIBPRIMER3_C_EXTRA_FPS = [
-    rpath(pjoin(LIBPRIMER3_PATH, 'amplicontm.c')),
-    rpath(pjoin(LIBPRIMER3_PATH, 'format_output.c')),
-    rpath(pjoin(LIBPRIMER3_PATH, 'print_boulder.c')),
-    rpath(pjoin(LIBPRIMER3_PATH, 'thal_parameters.c')),
-
-    rpath(pjoin(LIBPRIMER3_PATH, 'amplicontm_main.c')),
-    rpath(pjoin(LIBPRIMER3_PATH, 'masker_main.c')),
-    rpath(pjoin(LIBPRIMER3_PATH, 'long_seq_tm_test_main.c')),
-    rpath(pjoin(LIBPRIMER3_PATH, 'oligotm_main.c')),
-    rpath(pjoin(LIBPRIMER3_PATH, 'primer3_boulder_main.c')),
-    rpath(pjoin(LIBPRIMER3_PATH, 'thal.c')),
-    rpath(pjoin(LIBPRIMER3_PATH, 'thal_main.c')),
-
-    rpath(pjoin(LIBPRIMER3_PATH, 'MAKEFILE')),
-]
-
-KLIB_H_FPS = [
-    rpath(pjoin(KLIB_PATH, 'khash.h')),
+# Compiled into the extension module
+LIBPRIMER3_FPS = [
+    rpath(pjoin(LIBPRIMER3_PATH, fn), PACKAGE_PATH) for fn in (
+        'dpal.c',
+        'libprimer3.cc',
+        'masker.c',
+        'p3_seq_lib.c',
+        'print_boulder.c',
+        'read_boulder.c',
+        'thal.c',
+        'thal_draw.c',
+        'thal_params.c',
+        'thal_trace.c',
+        'thal_util.c',
+    )
+] + [
+    # Includes oligotm.c
+    rpath(pjoin(MODULE_PATH, 'src', 'oligotm_long.c'), PACKAGE_PATH),
 ]
 
 LIBPRIMER3_BINARIES = [
@@ -141,49 +109,42 @@ LIBPRIMER3_BINARIES = [
     'ntdpal',
     'ntthal',
     'primer3_core',
+    'primer3_masker',
 ]
 
 if WINDOWS_OS:
     LIBPRIMER3_BINARIES = [bin_fn + '.exe' for bin_fn in LIBPRIMER3_BINARIES]
-else:
-    LIBPRIMER3_C_FPS.append(rpath(pjoin(LIBPRIMER3_PATH, 'masker.c')))
-    LIBPRIMER3_C_FPS_FLEX.append(rpath(pjoin(LIBPRIMER3_PATH, 'masker.c')))
-    LIBPRIMER3_BINARIES.append('primer3_masker')
 
 LIBPRIMER3_BINARY_FPS = [
     pjoin(LIBPRIMER3_PATH, fn) for fn in LIBPRIMER3_BINARIES
 ]
 
-LIBPRIMER3_THERMO_PARAMS_FPS = [
-    rpath(pjoin(root, fp), MODULE_PATH) for root, _, fps in
-    os.walk(THERMO_PARAMS_PATH) for fp in fps
+# Relative to the package directory
+PACKAGE_FPS = [
+    '*.pxd',
+    '*.pxi',
+    '*.pyx',
+    'p3helpers.h',
+    'src/*.c',
+    'src/primer3/LICENSE',
+    'src/primer3/src/*.c',
+    'src/primer3/src/*.cc',
+    'src/primer3/src/*.h',
+    'src/primer3/src/primer3_config/*',
 ]
-
-LIBPRIMER3_TEST_FPS = [
-    rpath(pjoin(root, fp), MODULE_PATH) for root, _, fps in
-    os.walk(TESTS_PATH) for fp in fps
-]
-
-PACKAGE_FPS = (
-    LIBPRIMER3_THERMO_PARAMS_FPS +
-    LIBPRIMER3_TEST_FPS +
-    LIBPRIMER3_C_FPS_FLEX +
-    LIBPRIMER3_C_EXTRA_FPS +
-    LIBPRIMER3_H_FPS +
-    KLIB_H_FPS +
-    ['p3helpers.pyx', 'p3helpers.h'] +
-    ['thermoanalysis.pxd', 'thermoanalysis.pxi', 'thermoanalysis.pyx']
-)
 
 # ~~~~~~~~~~~~~~~~~~~~~ Primer3 C library build helpers ~~~~~~~~~~~~~~~~~~~~~ #
 
 
 def p3Clean():
     '''
-    Run `make clean` for libprimer3 in a platform-dependent manner
+    Run `make clean_src` for libprimer3 in a platform-dependent manner
     '''
     proc = subprocess.Popen(
-        f'{MAKE_BIN} clean',
+        (
+            f'{MAKE_BIN} clean_src TESTOPTS=--windows' if WINDOWS_OS else
+            f'{MAKE_BIN} clean_src'
+        ),
         shell=True,
         cwd=LIBPRIMER3_PATH,
     )
@@ -192,14 +153,15 @@ def p3Clean():
 
 def p3Build():
     '''
-    Run `make clean && make` for libprimer3 in a platform-dependent manner
+    Run `make` for libprimer3 in a platform-dependent manner
     '''
     proc = subprocess.Popen(
         f'{MAKE_BIN} all TESTOPTS=--windows' if WINDOWS_OS else f'{MAKE_BIN}',
         shell=True,
         cwd=LIBPRIMER3_PATH,
     )
-    proc.wait()
+    if proc.wait() != 0:
+        raise SystemExit('Building the Primer3 programs failed')
 
 
 # Insure that the copied binaries are executable
@@ -232,7 +194,8 @@ class CustomInstallLib(install_lib.install_lib):
                 self.install_dir,
                 'primer3',
                 'src',
-                'libprimer3',
+                'primer3',
+                'src',
                 fn,
             ) for fn in LIBPRIMER3_BINARIES
         ]
@@ -294,6 +257,23 @@ class CustomBuildExt(_build_ext):
             P3_BUILT = True
         super().run()
 
+    def build_extensions(self):
+        # libprimer3.cc is C++11, all other files are C. `extra_compile_args`
+        # would pass the option to the C files, too, which is an error in
+        # some compilers. The Windows compiler needs no option.
+        if self.compiler.compiler_type == 'unix':
+            compile_one = self.compiler._compile
+
+            def _compile(obj, src, ext, cc_args, extra_postargs, pp_opts):
+                if ext == '.cc':
+                    extra_postargs = [*(extra_postargs or []), '-std=c++11']
+                return compile_one(
+                    obj, src, ext, cc_args, extra_postargs, pp_opts,
+                )
+
+            self.compiler._compile = _compile
+        super().build_extensions()
+
 
 # ~~~~~~~~~~~~~~~~~~~~~~ Cython / C API extension setup ~~~~~~~~~~~~~~~~~~~~~ #
 
@@ -315,9 +295,11 @@ cython_extensions = [
     Extension(
         'primer3.thermoanalysis',
         sources=(
-            [pjoin('primer3', 'thermoanalysis.pyx')] + LIBPRIMER3_C_FPS_FLEX
+            [pjoin('primer3', 'thermoanalysis.pyx')] + LIBPRIMER3_FPS
         ),
-        include_dirs=[SRC_PATH, LIBPRIMER3_PATH, KLIB_PATH],
+        include_dirs=(
+            [LIBPRIMER3_PATH] + ([WINDOWS_COMPAT_PATH] if WINDOWS_OS else [])
+        ),
         extra_compile_args=EXTRA_COMPILE_ARGS,
     ),
 ]
@@ -360,7 +342,7 @@ def try_cythonize(extension_list, *args, **kwargs):
 
 setup(
     # Note: We intentionally ignore setuptools warnings about undeclared
-    # packages in primer3/src/libprimer3/ and its subdirectories. These
+    # packages in primer3/src/primer3/ and its subdirectories. These
     # directories contain C source code, headers, and configuration files -
     # they are not meant to be Python packages despite being potentially
     # importable by Python's rules. They are correctly handled as package

@@ -43,8 +43,8 @@ IO for your automated workflows.
 the Primer3 design engine. Please contact the Primer3 dev team with your
 questions: https://github.com/primer3-org/primer3 **
 
-A copy of the Primer3 2.6.1 design parameters manual can be found at:
-[primer3 v2.6.1 manual](https://htmlpreview.github.io/?https://github.com/primer3-org/primer3/blob/v2.6.1/src/primer3_manual.htm)
+A copy of the Primer3 design parameters manual can be found at:
+[Primer3 manual](https://htmlpreview.github.io/?https://github.com/libnano/primer3/blob/primer3-py-integration/src/primer3_manual.htm)
 
 ## Contents
 
@@ -56,7 +56,7 @@ api/index
 development
 cython_help
 miscellany
-included_primer3_modifications
+included_primer3
 changes_link
 ```
 
