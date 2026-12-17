@@ -16,6 +16,7 @@ which are not part of Primer3 yet.
 | `feat/read-boulder-from-string` | `read_boulder_record_from_string()` reads a record from memory | Passing the design arguments |
 | `feat/seq-lib-api` | Public functions to build a `seq_lib` in memory | `misprime_lib` and `mishyb_lib` |
 | `feat/print-boulder-callback` | `p3_output_record()` passes each output value to a callback | The result dictionary |
+| `fix/msvc-constant-initializers` | The default thermodynamic tables are initialized with constant expressions | Building with the Microsoft compiler |
 
 ## Files of primer3-py
 
