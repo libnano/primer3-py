@@ -2,7 +2,7 @@
 # Primary CI workflow that runs on every push and PR
 # - Builds the package
 # - Runs all tests
-# - Runs pre-commit hooks for code quality
+# - Runs pre-commit hooks for code quality (once, in a separate lint job)
 # - Full matrix testing on pull requests and workflow_dispatch
 # - Minimal testing (ubuntu-latest + Python 3.13) on push
 name: Test
@@ -10,6 +10,23 @@ name: Test
 on: [push, pull_request, workflow_dispatch]
 
 jobs:
+  lint:
+    # Runs once rather than per matrix cell. .pre-commit-config.yaml pins
+    # python3.12, which ubuntu-latest (26.04) no longer ships, so set it up.
+    name: Run pre-commit hooks
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+    - name: Set up Python 3.12
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - name: Install pre-commit
+      run: python -m pip install "pre-commit~=3.5.0"
+    - name: Run pre-commit hooks
+      run: pre-commit run --all-files
+
   test:
     name: Test Python ${{ matrix.python-version }} on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
@@ -29,6 +46,17 @@ jobs:
             github.event_name == 'push'
             && fromJSON('["3.13"]')
             || fromJSON('["3.9", "3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]')
+          }}
+        # actions/setup-python has no Python 3.9 build for Ubuntu 26.04
+        # (ubuntu-latest), so run 3.9 on ubuntu-24.04 until 3.9 is dropped.
+        exclude:
+        - os: ubuntu-latest
+          python-version: '3.9'
+        include: >-
+          ${{
+            github.event_name == 'push'
+            && fromJSON('[]')
+            || fromJSON('[{"os": "ubuntu-24.04", "python-version": "3.9"}]')
           }}
       fail-fast: false
     defaults:
@@ -51,5 +79,3 @@ jobs:
         python -m pip install -e ".[dev]"
     - name: Run tests
       run: pytest
-    - name: Run pre-commit hooks
-      run: pre-commit run --all-files
