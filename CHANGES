@@ -66,6 +66,11 @@
   thermodynamic tables are compiled into Primer3.
 - Cython API: `_ThermoAnalysis.calc_*_c` methods no longer have the argument
   `c_ascii_structure`.
+- `ThermoAnalysis.dmso_conc`, `dmso_fact`, `formamide_conc` and
+  `annealing_temp_c` are stored as C `double` instead of 32-bit `float`, so
+  values are no longer rounded to single precision.
+- The sdist includes `tests/thermo_standard_values.json`, so the tests run from
+  an unpacked sdist, and the release workflow runs all tests on each wheel.
 
 ## Version 2.4.0 (October 21, 2026)
 
