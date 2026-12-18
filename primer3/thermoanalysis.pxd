@@ -70,10 +70,10 @@ cdef class _ThermoAnalysis:
         public int _salt_correction_method
         public object _salt_correction_methods_int_dict
 
-        public float dmso_conc
-        public float dmso_fact
-        public float formamide_conc
-        public float annealing_temp_c
+        public double dmso_conc
+        public double dmso_fact
+        public double formamide_conc
+        public double annealing_temp_c
 
         # NOTE: these two attributes are void* pointers remove the need for
         # `cdef extern from 'libprimer3.h'` in this file.
