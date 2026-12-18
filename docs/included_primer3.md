@@ -17,17 +17,14 @@ which are not part of Primer3 yet.
 | `feat/seq-lib-api` | Public functions to build a `seq_lib` in memory | `misprime_lib` and `mishyb_lib` |
 | `feat/print-boulder-callback` | `p3_output_record()` passes each output value to a callback | The result dictionary |
 | `fix/msvc-constant-initializers` | The default thermodynamic tables are initialized with constant expressions | Building with the Microsoft compiler |
+| `fix/reentrant-tm-and-thal` | `thal()` and `seqtm()` use no static variables; `seqtm()` uses the nearest-neighbor formula up to `nn_max_len` also above 36 bases; `masker.c` builds with the Microsoft compiler | Calculations in threads, `calc_tm` up to `max_nn_length`, Windows |
 
-## Files of primer3-py
+## What is compiled
 
-Two small files in `primer3/src` adapt the build:
-
-- `oligotm_long.c` compiles Primer3's `oligotm.c` with a higher length limit.
-  Primer3 calculates nearest-neighbor Tm values for up to 36 bases, `calc_tm`
-  for up to `max_nn_length` bases (60 by default). The limit for designed
-  primers stays 36 bases.
-- `windows/unistd.h` is an empty file. `masker.c` includes this header, which
-  the Microsoft compiler does not have.
+The extension module compiles the library files of Primer3 (see
+`LIBPRIMER3_FPS` in `setup.py`), with no changes or additional C files. The
+package does not install the Primer3 programs; `tests/conftest.py` builds
+`primer3_core`, `ntthal` and `oligotm` for the tests that compare with them.
 
 ## Updating Primer3
 
@@ -39,5 +36,5 @@ $ git add primer3/src/primer3
 
 Then rebuild and run the tests. The structs `p3_thal_args_t` and
 `p3_thal_results_t` in `primer3/thermoanalysis.pxd` repeat structs of Primer3's
-`thal.h`. If their sizes differ, importing `primer3` fails; check also the order
-of their fields.
+`thal.h`, whose fields are also declared in `primer3/thermoanalysis.pxi`. If the
+offset or size of a field differs, importing `primer3` fails.

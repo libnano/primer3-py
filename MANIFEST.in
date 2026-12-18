@@ -16,13 +16,12 @@ include primer3/src/primer3/src/Makefile
 include primer3/src/primer3/src/*.h primer3/src/primer3/src/*.c
 include primer3/src/primer3/src/*.cc primer3/src/primer3/src/*.txt
 include primer3/src/primer3/src/primer3_config/*
-include primer3/src/*.c primer3/src/windows/*.h
 # Large, and not needed to build
 prune primer3/src/primer3/kmer_lists
 prune primer3/src/primer3/test
 
 # Tests and examples
-recursive-include tests *.py *_input
+recursive-include tests *.py *_input *.json
 recursive-include examples *.py
 
 # Debug and profiling

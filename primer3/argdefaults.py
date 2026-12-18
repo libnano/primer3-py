@@ -95,18 +95,17 @@ def _wrap_path_fix(k: str, v: str) -> str:
         v: path value
 
     Returns:
-        absolute path
+        absolute path, or an empty string for an empty value, which means the
+        default (for example the built-in thermodynamic parameters)
 
     Raises:
         ValueError: path not found for key
     '''
+    if v == '':
+        return v
     if not os.path.isdir(v):
-        if v[0:1] == './':
-            x = os.path.join(LIBPRIMER3_DIR, v[2:-1])
-        elif v[0:2] == '../':
-            x = os.path.join(LIBPRIMER3_DIR, v[3:-1])
-        else:
-            x = os.path.join(LIBPRIMER3_DIR, v)
+        # Relative to the Primer3 source directory, also for '../'
+        x = os.path.join(LIBPRIMER3_DIR, v)
     else:
         x = v
     if not os.path.isdir(x):

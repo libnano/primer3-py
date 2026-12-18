@@ -67,7 +67,7 @@ def calc_hairpin(
     **Note that the maximum length of ``seq`` is 60 bp.** This is a cap
     suggested by the Primer3 team as the longest reasonable sequence length for
     which a two-state NN model produces reliable results
-    (see ``primer3/src/libnano/thal.h:59``).
+    (see ``THAL_MAX_ALIGN`` in ``primer3/src/primer3/src/thal.h``).
 
     Args:
         seq: DNA sequence to analyze for hairpin formation
@@ -109,7 +109,7 @@ def calcHairpin(
     **Note that the maximum length of `seq` is 60 bp.** This is a cap suggested
     by the Primer3 team as the longest reasonable sequence length for which
     a two-state NN model produces reliable results
-    (see ``primer3/src/libnano/thal.h:59``).
+    (see ``THAL_MAX_ALIGN`` in ``primer3/src/primer3/src/thal.h``).
 
     Args:
         seq: DNA sequence to analyze for hairpin formation
@@ -149,7 +149,7 @@ def calc_homodimer(
     **Note that the maximum length of ``seq`` is 60 bp.** This is a cap imposed
     by Primer3 as the longest reasonable sequence length for which
     a two-state NN model produces reliable results (see
-    ``primer3/src/libnano/thal.h:59``).
+    ``THAL_MAX_ALIGN`` in ``primer3/src/primer3/src/thal.h``).
 
     Args:
         seq: DNA sequence to analyze for homodimer formation calculations
@@ -191,7 +191,7 @@ def calcHomodimer(
     **Note that the maximum length of ``seq`` is 60 bp.** This is a cap imposed
     by Primer3 as the longest reasonable sequence length for which
     a two-state NN model produces reliable results (see
-    ``primer3/src/libnano/thal.h:59``).
+    ``THAL_MAX_ALIGN`` in ``primer3/src/primer3/src/thal.h``).
 
     Args:
         seq: DNA sequence to analyze for homodimer formation calculations
@@ -232,7 +232,7 @@ def calc_heterodimer(
     **Note that at least one of the two sequences must by <60 bp in length.**
     This is a cap imposed by Primer3 as the longest reasonable sequence length
     for which a two-state NN model produces reliable results (see
-    ``primer3/src/libnano/thal.h:59``).
+    ``THAL_MAX_ALIGN`` in ``primer3/src/primer3/src/thal.h``).
 
     Args:
         seq1: First DNA sequence to analyze for heterodimer formation
@@ -279,7 +279,7 @@ def calcHeterodimer(
     **Note that at least one of the two sequences must by <60 bp in length.**
     This is a cap imposed by Primer3 as the longest reasonable sequence length
     for which a two-state NN model produces reliable results (see
-    ``primer3/src/libnano/thal.h:59``).
+    ``THAL_MAX_ALIGN`` in ``primer3/src/primer3/src/thal.h``).
 
     Args:
         seq1: First DNA sequence to analyze for heterodimer formation
@@ -324,7 +324,7 @@ def calc_end_stability(
     **Note that at least one of the two sequences must by <60 bp in length.**
     This is a cap imposed by Primer3 as the longest reasonable sequence length
     for which a two-state NN model produces reliable results (see
-   ``primer3/src/libnano/thal.h:59``).
+   ``THAL_MAX_ALIGN`` in ``primer3/src/primer3/src/thal.h``).
 
     Args:
         seq1: DNA sequence to analyze for 3' end  hybridization against the
@@ -367,7 +367,7 @@ def calcEndStability(
     **Note that at least one of the two sequences must by <60 bp in length.**
     This is a cap imposed by Primer3 as the longest reasonable sequence length
     for which a two-state NN model produces reliable results (see
-    ``primer3/src/libnano/thal.h:59``).
+    ``THAL_MAX_ALIGN`` in ``primer3/src/primer3/src/thal.h``).
 
     Args:
         seq1: DNA sequence to analyze for 3' end  hybridization against the
@@ -427,7 +427,8 @@ def calc_tm(
             in (C)
         temp_c: Simulation temperature for dG (Celsius)
         max_nn_length: Maximum length for nearest-neighbor calcs
-        tm_method: Tm calculation method (breslauer or santalucia)
+        tm_method: Tm calculation method (breslauer, santalucia or
+            santalucia_2004)
         salt_corrections_method: Salt correction method (schildkraut, owczarzy,
             santalucia)
 
@@ -476,7 +477,8 @@ def calcTm(
             in (C)
         temp_c: Simulation temperature for dG (Celsius)
         max_nn_length: Maximum length for nearest-neighbor calcs
-        tm_method: Tm calculation method (breslauer or santalucia)
+        tm_method: Tm calculation method (breslauer, santalucia or
+            santalucia_2004)
         salt_corrections_method: Salt correction method (schildkraut, owczarzy,
             santalucia)
 

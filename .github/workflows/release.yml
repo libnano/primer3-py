@@ -116,9 +116,11 @@ jobs:
             python -m pip install --upgrade pip setuptools wheel &&
             cd {project} &&
             python -m pip install -e ".[dev]"
-          CIBW_TEST_COMMAND_MACOS: "pytest {project}/tests/test_thermoanalysis.py -v"
-          CIBW_TEST_COMMAND_LINUX: "pytest {project}/tests/test_thermoanalysis.py -v"
-          CIBW_TEST_COMMAND_WINDOWS: "pytest {project}\\tests\\test_thermoanalysis.py"
+          # tests/conftest.py builds the Primer3 programs that the tests
+          # compare with; the wheels do not contain them
+          CIBW_TEST_COMMAND_MACOS: "pytest {project}/tests -v"
+          CIBW_TEST_COMMAND_LINUX: "pytest {project}/tests -v"
+          CIBW_TEST_COMMAND_WINDOWS: "pytest {project}\\tests"
           CIBW_BUILD_VERBOSITY: 1
 
       - name: Upload wheel artifacts

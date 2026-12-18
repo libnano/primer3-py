@@ -861,14 +861,67 @@ class TestDesignBindings(unittest.TestCase):
                 fd.write(changed)
             args = {'SEQUENCE_TEMPLATE': _random_template()}
             default = bindings.design_primers(args, {})
-            loaded = bindings.design_primers(
-                args,
-                # The path must end with a separator
-                {'PRIMER_THERMODYNAMIC_PARAMETERS_PATH': params_dir + os.sep},
+            # The path must end with a separator
+            path_arg = {
+                'PRIMER_THERMODYNAMIC_PARAMETERS_PATH': params_dir + os.sep,
+            }
+            # Primer3 reads the tag from the global and the sequence args
+            for seq_args, global_args in (
+                (args, path_arg),
+                ({**args, **path_arg}, {}),
+            ):
+                loaded = bindings.design_primers(seq_args, global_args)
+                self.assertNotEqual(default, loaded)
+                self.assertEqual(bindings.calc_hairpin(seq).tm, expected)
+                self.assertEqual(bindings.design_primers(args, {}), default)
+        # An empty path means the built-in tables
+        self.assertEqual(
+            bindings.design_primers(
+                args, {'PRIMER_THERMODYNAMIC_PARAMETERS_PATH': ''},
+            ),
+            default,
+        )
+
+    def test_explain_flag(self):
+        '''As in primer3_core, the explain tags are returned unless
+        PRIMER_EXPLAIN_FLAG is 0.
+        '''
+        args = {'SEQUENCE_TEMPLATE': _random_template()}
+        explain_tags = {
+            'PRIMER_LEFT_EXPLAIN',
+            'PRIMER_RIGHT_EXPLAIN',
+            'PRIMER_PAIR_EXPLAIN',
+        }
+        for global_args, expected in (
+            ({}, True),
+            ({'PRIMER_EXPLAIN_FLAG': 1}, True),
+            ({'PRIMER_EXPLAIN_FLAG': 0}, False),
+        ):
+            result = bindings.design_primers(args, global_args)
+            self.assertEqual(
+                explain_tags <= result.keys(), expected, global_args,
             )
-        self.assertNotEqual(default, loaded)
-        self.assertEqual(bindings.calc_hairpin(seq).tm, expected)
-        self.assertEqual(bindings.design_primers(args, {}), default)
+            self.assertEqual(
+                bool(explain_tags & result.keys()), expected, global_args,
+            )
+
+    def test_library_name_in_warning(self):
+        '''Warnings about a library name it as primer3_core does'''
+        args = {'SEQUENCE_TEMPLATE': _random_template()}
+        result = bindings.design_primers(
+            args,
+            {'PRIMER_PICK_INTERNAL_OLIGO': 1},
+            misprime_lib={'a': 'ACGT!ACGT'},
+            mishyb_lib={'b': 'ACGT!ACGT'},
+        )
+        self.assertIn(
+            'in mispriming library, entry a',
+            result['PRIMER_WARNING'],
+        )
+        self.assertIn(
+            'in internal oligo mishyb library, entry b',
+            result['PRIMER_WARNING'],
+        )
 
     def test_first_base_index_interval_start_clamped(self):
         '''An interval start below PRIMER_FIRST_BASE_INDEX is clamped to the

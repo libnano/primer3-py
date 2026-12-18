@@ -6,27 +6,64 @@
   `primer3/src/primer3` instead of a modified copy of v2.6.1. Clone with
   `--recurse-submodules`, or run `git submodule update --init`.
 - **Results change**, because Primer3 3.0 corrects thermodynamic parameters and
-  the search for structures. See "release 3.0.0" in
+  the search for structures, and changes defaults. See "release 3.0.0" in
   `primer3/src/primer3/src/release_notes.txt`.
   - Values of `calc_hairpin`, `calc_homodimer`, `calc_heterodimer` and
     `calc_end_stability` change, and `design_primers` can pick other primers.
     Nearly every sequence has a hairpin now, often with a low Tm. `calc_tm` is
     not affected.
+  - Defaults of `design_primers` that changed include `PRIMER_LIBERAL_BASE`
+    (unknown bases in the template give a warning instead of an error),
+    `PRIMER_MAX_END_STABILITY`, the template mispriming limits, the 3' distance
+    limits and the internal oligo salt and Tm settings. Negative penalty
+    weights are an error; weights without effect give a warning.
   - `ascii_structure` and `ascii_structure_lines` have a new format: a line with
-    the values, then the drawing of the structure.
-  - DMSO and formamide also correct the Tm of hairpins and dimers.
+    the values, then the drawing of the structure. The drawing contains
+    non-ASCII characters (`°` and box-drawing characters), which a console with
+    a legacy Windows code page may not print.
+  - The `PRIMER_*_STRUCT` values of `design_primers` are escaped as in the
+    output of `primer3_core` (`\n`, `U+2510`, `&deg;`).
+  - DMSO and formamide also correct the Tm of hairpins and dimers. Set them on
+    `ThermoAnalysis` (`dmso_conc`, `dmso_fact`, `formamide_conc`).
 - Output of `design_primers`:
   - Tags that end with `_STUCT` end with `_STRUCT`.
+    `PRIMER_PAIR_{i}_TEMPLATE_MISPRIMING_STUCT` is gone: Primer3 has no pair
+    structure.
   - `PRIMER_INTERNAL_{i}_LIBRARY_MISPRIMING` is `..._LIBRARY_MISHYB`.
   - `PROBLEMS` values are `str` instead of `bytes`.
   - `PRIMER_{LEFT,RIGHT,PAIR}_{i}_TEMPLATE_MISPRIMING` are new in the default
-    output.
+    output. With `PRIMER_THERMODYNAMIC_TEMPLATE_ALIGNMENT=1`,
+    `PRIMER_{LEFT,RIGHT}_{i}_TEMPLATE_MISPRIMING_TH` are returned too, not only
+    the pair value.
+  - New: `PRIMER_{LEFT,RIGHT}_{i}_MIN_END_SEQ_QUALITY` (with
+    `SEQUENCE_QUALITY`) and `PRIMER_INTERNAL_{i}_REVERSE_COMPLEMENTED` (with
+    `PRIMER_INTERNAL_REV_COMP_G_RICH`).
+  - The lists `PRIMER_LEFT`, `PRIMER_RIGHT` and `PRIMER_INTERNAL` contain all
+    values of the oligo tags, for example `HAIRPIN_STRUCT` with
+    `PRIMER_SECONDARY_STRUCTURE_ALIGNMENT=1` and `SELF_END` without
+    thermodynamic alignment.
   - `PRIMER_STOP_CODON_POSITION` counts from the first base index.
-  - Warnings from reading the arguments are part of `PRIMER_WARNING`.
-- `PRIMER_THERMODYNAMIC_PARAMETERS_PATH` applies only to the design it is passed
-  to. It used to change all later calculations in the process.
+  - Warnings from reading the arguments are part of `PRIMER_WARNING`, and
+    warnings about a library name it as `primer3_core` does.
+  - `PRIMER_LEFT_EXPLAIN`, `PRIMER_RIGHT_EXPLAIN` and `PRIMER_PAIR_EXPLAIN` are
+    returned by default, as before, but no longer with `PRIMER_EXPLAIN_FLAG=0`.
+- `PRIMER_THERMODYNAMIC_PARAMETERS_PATH`, in the global or the sequence
+  arguments, applies only to the design it is passed to. It used to change all
+  later calculations in the process. An empty value means the built-in tables.
+  Loading tables is not safe while other threads run thermodynamic
+  calculations.
+- `tm_method` accepts `santalucia_2004` (2), new in Primer3 3.0. Unknown integer
+  values of `tm_method` and `salt_correction_method` raise `ValueError`.
+- `calc_hairpin`, `calc_homodimer`, `calc_heterodimer`, `calc_end_stability`
+  and `calc_tm` can run in several threads at the same time.
+- The package no longer installs the Primer3 programs (`primer3_core`,
+  `ntthal`, `oligotm`, ...) or Primer3's C sources; it never ran them. Building
+  from source no longer needs `make` (or MinGW on Windows). The tests build the
+  programs they compare with.
 - Fix a memory leak in designs with template masking, and support masking on
   Windows.
+- Removed `primer3.thermoanalysis.load_thermo_params()`: the default
+  thermodynamic tables are compiled into Primer3.
 - Cython API: `_ThermoAnalysis.calc_*_c` methods no longer have the argument
   `c_ascii_structure`.
 

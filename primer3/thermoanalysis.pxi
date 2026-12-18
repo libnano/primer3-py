@@ -30,11 +30,31 @@ cdef extern from "thal.h":
         thal_end2 = 3,
         thal_hairpin = 4
 
-    # The fields are declared in the shadow struct `p3_thal_args_t`
+    # The fields are used through the shadow structs `p3_thal_args_t` and
+    # `p3_thal_results_t`; they are declared here only so that
+    # `thermoanalysis.pyx` can check at import that the shadow structs have
+    # the same layout.
     ctypedef struct thal_args:
-        pass
+        int type
+        int maxLoop
+        double mv
+        double dv
+        double dntp
+        double dna_conc
+        double temp
+        int dimer
+        double dmso_conc
+        double dmso_fact
+        double formamide_conc
 
     ctypedef struct thal_results:
+        char msg[255]
+        double temp
+        double dg
+        double ds
+        double dh
+        int align_end_1
+        int align_end_2
         char* sec_struct
 
     ctypedef enum thal_mode:
@@ -59,7 +79,8 @@ cdef extern from "thal.h":
 cdef extern from "oligotm.h":
     ctypedef enum tm_method_type:
         breslauer_auto      = 0,
-        santalucia_auto     = 1
+        santalucia_auto     = 1,
+        santalucia_2004     = 2
 
     ctypedef enum salt_correction_type:
         schildkraut    = 0,
@@ -140,6 +161,7 @@ cdef extern from "libprimer3.h":
         args_for_one_oligo_or_primer o_args
         int mask_template
         int masking_parameters_changed
+        int explain_flag
         masker_parameters mp
 
     # `seq_args` is also the name of a Python argument
@@ -183,6 +205,11 @@ cdef extern from "read_boulder.h":
         all_parameters    = 0,
         sequence          = 1,
         settings          = 2
+
+    # Set from PRIMER_MASK_KMERLIST_PATH; kept until freed
+    char* kmer_lists_path
+
+    int P3_READ_OUT_OF_MEMORY
 
     int read_boulder_record_from_string(
         const char **input,

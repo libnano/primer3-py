@@ -185,9 +185,35 @@ class TestLowLevelBindings(unittest.TestCase):
         # A 2-nt sequence is still computed normally (not the sentinel).
         self.assertGreater(bindings.calc_tm('AT'), OLIGOTM_ERROR)
 
+    def test_tm_methods(self):
+        '''santalucia_2004 (new in Primer3 3.0) is accepted by name and
+        number; unknown numbers are rejected.
+        '''
+        seq = 'ACGTACGTACGTACGTAAACG'
+        tms = {}
+        for name, number in (
+            ('breslauer', 0),
+            ('santalucia', 1),
+            ('santalucia_2004', 2),
+        ):
+            by_name = thermoanalysis.ThermoAnalysis(tm_method=name)
+            by_number = thermoanalysis.ThermoAnalysis(tm_method=number)
+            self.assertEqual(by_name.tm_method, name)
+            self.assertEqual(by_number.tm_method, name)
+            self.assertEqual(by_name.todict()['tm_method'], name)
+            tms[name] = by_name.calc_tm(seq)
+            self.assertEqual(by_number.calc_tm(seq), tms[name])
+            self.assertGreater(tms[name], 0)
+        self.assertEqual(len(set(tms.values())), 3)
+        with self.assertRaises(ValueError):
+            thermoanalysis.ThermoAnalysis(tm_method=3)
+        with self.assertRaises(ValueError):
+            thermoanalysis.ThermoAnalysis(salt_correction_method=7)
+
     def test_calc_tm_length_limit(self) -> None:
         '''The nearest-neighbor model must be used up to ``max_nn_length``.
-        Primer3's own limit is 36 bases; see primer3/src/oligotm_long.c.
+        ``oligotm()`` accepts at most 36 bases, ``seqtm()`` uses its formula
+        up to ``nn_max_len``.
         Expected values are from primer3-py 2.4.0.
         '''
         seq = 'ACGTTGCAAC' * 7

@@ -162,6 +162,54 @@ class TestThermoAnalysisInThread(unittest.TestCase):
             self.assertEqual(new_res.dh, res.dh)
         print(f'total: {(time.time() - t0):0.2}')
 
+    def test_hairpin_and_tm_thread_safety(self):
+        '''Hairpins with structures and Tm calculations with the Owczarzy
+        salt correction, which both release the GIL, give the same results in
+        threads as in sequence.
+        '''
+        cases = []
+        for i in range(400):
+            seq = ''.join(
+                random.choice('ACGT') for _ in range(random.randint(15, 59))
+            )
+            cases.append((seq, make_random_params()))
+
+        def calculate(seq, params):
+            taf = thermoanalysis.ThermoAnalysis(
+                salt_correction_method='owczarzy',
+            )
+            taf.set_thermo_args(**params)
+            hairpin = taf.calc_hairpin(seq, output_structure=True)
+            return (
+                hairpin.tm,
+                hairpin.dg,
+                hairpin.ascii_structure,
+                taf.calc_tm(seq),
+            )
+
+        expected = [calculate(seq, params) for seq, params in cases]
+        thread_count = 8
+        results: list[list[Any]] = [[] for _ in range(thread_count)]
+
+        def work(i):
+            for _ in range(5):
+                results[i].append(
+                    [calculate(seq, params) for seq, params in cases],
+                )
+
+        thread_list = [
+            threading.Thread(target=work, args=(i,))
+            for i in range(thread_count)
+        ]
+        for t in thread_list:
+            t.start()
+        for t in thread_list:
+            t.join()
+        for thread_results in results:
+            self.assertEqual(len(thread_results), 5)
+            for result in thread_results:
+                self.assertEqual(result, expected)
+
     def test_primer_design_thread_safety(self):
         '''Test primer design (`run_design`) for thread safety
 
@@ -243,6 +291,8 @@ class TestThermoAnalysisInThread(unittest.TestCase):
             )
             thread_list.append(t)
             t.start()
+        for t in thread_list:
+            t.join()
         print(f'total: {(time.time() - t0):0.2}')
 
         taf = thermoanalysis.ThermoAnalysis()

@@ -78,11 +78,68 @@ SNAKE_CASE_DEPRECATED_MSG = 'Function deprecated please use "%s" instead'
 
 include 'thermoanalysis.pxi'
 
+# The offset and size of a field: compared for the shadow structs in
+# thermoanalysis.pxd and the structs of thal.h
+cdef inline tuple _field(void* struct_ptr, void* field_ptr, size_t size):
+    return (<char*> field_ptr - <char*> struct_ptr, size)
+
+
+cdef bint _shadow_structs_match():
+    cdef thal_args a
+    cdef p3_thal_args_t sa
+    cdef thal_results r
+    cdef p3_thal_results_t sr
+    if (
+        sizeof(p3_thal_args_t) != sizeof(thal_args) or
+        sizeof(p3_thal_results_t) != sizeof(thal_results)
+    ):
+        return False
+    return [
+        _field(&a, &a.type, sizeof(a.type)),
+        _field(&a, &a.maxLoop, sizeof(a.maxLoop)),
+        _field(&a, &a.mv, sizeof(a.mv)),
+        _field(&a, &a.dv, sizeof(a.dv)),
+        _field(&a, &a.dntp, sizeof(a.dntp)),
+        _field(&a, &a.dna_conc, sizeof(a.dna_conc)),
+        _field(&a, &a.temp, sizeof(a.temp)),
+        _field(&a, &a.dimer, sizeof(a.dimer)),
+        _field(&a, &a.dmso_conc, sizeof(a.dmso_conc)),
+        _field(&a, &a.dmso_fact, sizeof(a.dmso_fact)),
+        _field(&a, &a.formamide_conc, sizeof(a.formamide_conc)),
+        _field(&r, &r.msg, sizeof(r.msg)),
+        _field(&r, &r.temp, sizeof(r.temp)),
+        _field(&r, &r.dg, sizeof(r.dg)),
+        _field(&r, &r.ds, sizeof(r.ds)),
+        _field(&r, &r.dh, sizeof(r.dh)),
+        _field(&r, &r.align_end_1, sizeof(r.align_end_1)),
+        _field(&r, &r.align_end_2, sizeof(r.align_end_2)),
+        _field(&r, &r.sec_struct, sizeof(r.sec_struct)),
+    ] == [
+        _field(&sa, &sa.type, sizeof(sa.type)),
+        _field(&sa, &sa.maxLoop, sizeof(sa.maxLoop)),
+        _field(&sa, &sa.mv, sizeof(sa.mv)),
+        _field(&sa, &sa.dv, sizeof(sa.dv)),
+        _field(&sa, &sa.dntp, sizeof(sa.dntp)),
+        _field(&sa, &sa.dna_conc, sizeof(sa.dna_conc)),
+        _field(&sa, &sa.temp, sizeof(sa.temp)),
+        _field(&sa, &sa.dimer, sizeof(sa.dimer)),
+        _field(&sa, &sa.dmso_conc, sizeof(sa.dmso_conc)),
+        _field(&sa, &sa.dmso_fact, sizeof(sa.dmso_fact)),
+        _field(&sa, &sa.formamide_conc, sizeof(sa.formamide_conc)),
+        _field(&sr, &sr.msg, sizeof(sr.msg)),
+        _field(&sr, &sr.temp, sizeof(sr.temp)),
+        _field(&sr, &sr.dg, sizeof(sr.dg)),
+        _field(&sr, &sr.ds, sizeof(sr.ds)),
+        _field(&sr, &sr.dh, sizeof(sr.dh)),
+        _field(&sr, &sr.align_end_1, sizeof(sr.align_end_1)),
+        _field(&sr, &sr.align_end_2, sizeof(sr.align_end_2)),
+        _field(&sr, &sr.sec_struct, sizeof(sr.sec_struct)),
+    ]
+
+
 # The shadow structs in thermoanalysis.pxd must match the library's structs
-if (
-    sizeof(p3_thal_args_t) != sizeof(thal_args) or
-    sizeof(p3_thal_results_t) != sizeof(thal_results)
-):
+# field by field: Cython uses its own declarations
+if not _shadow_structs_match():
     raise ImportError('thermoanalysis.pxd does not match the Primer3 thal.h')
 
 Str_Bytes_T = Union[str, bytes]
@@ -228,7 +285,7 @@ cdef class ThermoResult:
 
         '''
         if len(self.thalres.msg):
-            raise RuntimeError(self.thalres.msg)
+            raise RuntimeError(self.thalres.msg.decode('utf8', 'replace'))
         else:
             return self
 
@@ -285,7 +342,12 @@ def _conditional_get_enum_int(
 
     '''
     if isinstance(arg_value, int):
-        return arg_value
+        if arg_value in dict_obj.values():
+            return arg_value
+        raise ValueError(
+            f'{arg_value} is not a valid integer value for {arg_name}, '
+            f'must be one of {sorted(dict_obj.values())}',
+        )
     elif isinstance(arg_value, str):
         if arg_value in dict_obj:
             return dict_obj[arg_value]
@@ -306,7 +368,8 @@ cdef class _ThermoAnalysis:
 
     tm_methods_dict = {
         'breslauer': 0,
-        'santalucia': 1
+        'santalucia': 1,
+        'santalucia_2004': 2,
     }
 
     salt_correction_methods_dict = {
@@ -383,7 +446,8 @@ cdef class _ThermoAnalysis:
                 value member of the ``tm_methods_dict dict``::
                 {
                     'breslauer': 0,
-                    'santalucia': 1
+                    'santalucia': 1,
+                    'santalucia_2004': 2
                 }
             salt_correction_method: Type of salt correction method, a string
                 name key or integer value member of the
@@ -586,7 +650,8 @@ cdef class _ThermoAnalysis:
                 in (C)
             temp_c: Simulation temperature for dG (Celsius)
             max_nn_length: Maximum length for nearest-neighbor calcs
-            tm_method: Tm calculation method (breslauer or santalucia)
+            tm_method: Tm calculation method (breslauer, santalucia or
+                santalucia_2004)
             salt_corrections_method: Salt correction method (schildkraut, owczarzy,
                 santalucia)
 
@@ -1115,18 +1180,13 @@ cdef class _ThermoAnalysis:
 
         kmer_lists_path = combined_args.get('PRIMER_MASK_KMERLIST_PATH', '')
         if kmer_lists_path:
-            libprimer3_dir = argdefaults.LIBPRIMER3_DIR
+            # A relative path that does not exist here may be relative to
+            # the Primer3 source directory, as in the Primer3 test inputs
             if not op.isdir(kmer_lists_path):
-                if kmer_lists_path[0:2] == '../':
-                    kmer_lists_path = op.join(
-                        libprimer3_dir,
-                        kmer_lists_path[3:-1],
-                    )
-                else:
-                    kmer_lists_path = op.join(
-                        libprimer3_dir,
-                        kmer_lists_path,
-                    )
+                kmer_lists_path = op.join(
+                    argdefaults.LIBPRIMER3_DIR,
+                    kmer_lists_path,
+                )
             if not op.isdir(kmer_lists_path):
                 raise ValueError(
                     f'PRIMER_MASK_KMERLIST_PATH: path {kmer_lists_path} '
@@ -1141,9 +1201,6 @@ cdef class _ThermoAnalysis:
                 arg_input_buffer,
             )
         except BaseException:
-            print(
-                f'Issue setting globals. bytes provided: \n\t{global_arg_bytes}'
-            )
             _destroy_global_settings(
                 <p3_global_settings*> self.global_settings_data
             )
@@ -1170,12 +1227,16 @@ cdef class _ThermoAnalysis:
             # file in PRIMER_MISPRIMING_LIBRARY or
             # PRIMER_INTERNAL_MISHYB_LIBRARY is replaced.
             if misprime_lib:
-                mp_lib = pdh_create_seq_lib(misprime_lib)
+                mp_lib = pdh_create_seq_lib(
+                    misprime_lib, b'mispriming library',
+                )
                 destroy_seq_lib(global_settings_data[0].p_args.repeat_lib)
                 global_settings_data[0].p_args.repeat_lib = mp_lib
 
             if mishyb_lib:
-                mh_lib = pdh_create_seq_lib(mishyb_lib)
+                mh_lib = pdh_create_seq_lib(
+                    mishyb_lib, b'internal oligo mishyb library',
+                )
                 destroy_seq_lib(global_settings_data[0].o_args.repeat_lib)
                 global_settings_data[0].o_args.repeat_lib = mh_lib
 
@@ -1220,6 +1281,12 @@ cdef class _ThermoAnalysis:
         Returns:
             primer3 key value results dictionary
         '''
+        # Primer3 reads the tag from both dicts
+        loads_parameters = any(
+            isinstance(args, dict) and
+            args.get('PRIMER_THERMODYNAMIC_PARAMETERS_PATH')
+            for args in (global_args, seq_args)
+        )
         try:
             return self._run_design(
                 global_args=global_args,
@@ -1229,8 +1296,9 @@ cdef class _ThermoAnalysis:
             )
         finally:
             # The parameter tables belong to the process, so without this all
-            # later calculations would use the tables of this design
-            if global_args.get('PRIMER_THERMODYNAMIC_PARAMETERS_PATH'):
+            # later calculations would use the tables of this design. Not
+            # safe while other threads run thermodynamic calculations.
+            if loads_parameters:
                 thal_restore_default_values()
 
     def _run_design(
@@ -1290,7 +1358,7 @@ cdef str _take_message(pr_append_str *message):
 cdef str pdh_wrap_set_seq_args_globals(
         p3_global_settings* global_settings_data,
         seq_args_t* sequence_args_data,
-        object kmer_lists_path,
+        object kmer_lists_dir,
         const char* in_buffer,
 ):
     '''
@@ -1300,7 +1368,7 @@ cdef str pdh_wrap_set_seq_args_globals(
     Args:
         global_settings_data: pointer to p3_global_settings data structure
         sequence_args_data: pointer to seq_args data structure
-        kmer_lists_path: string path to kmer list directory
+        kmer_lists_dir: string path to kmer list directory
         in_buffer: Boulder-IO record
 
     Returns:
@@ -1308,6 +1376,7 @@ cdef str pdh_wrap_set_seq_args_globals(
 
     Raises:
         ValueError: Error parsing the data
+        MemoryError: Primer3 ran out of memory
 
     '''
     cdef:
@@ -1320,14 +1389,18 @@ cdef str pdh_wrap_set_seq_args_globals(
         pr_append_str nonfatal_parse_err
         pr_append_str warnings
 
-    read_boulder_record_res.explain_flag = 0
+    global kmer_lists_path
+    cdef int found
+
+    # The defaults of primer3_core
+    read_boulder_record_res.explain_flag = 1
     read_boulder_record_res.file_flag = 0
 
     init_pr_append_str(&fatal_parse_err)
     init_pr_append_str(&nonfatal_parse_err)
     init_pr_append_str(&warnings)
 
-    read_boulder_record_from_string(
+    found = read_boulder_record_from_string(
         &next_record,
         &strict_tags,
         echo_output,
@@ -1340,38 +1413,52 @@ cdef str pdh_wrap_set_seq_args_globals(
         &read_boulder_record_res,
     )
 
-    # 2 evaluates all oligos, see the Primer3 manual
-    p3_set_gs_primer_explain_flag(
-        global_settings_data,
-        read_boulder_record_res.explain_flag,
-    )
+    try:
+        # The path is read from the arguments in Python; the library keeps a
+        # copy for later records, which are not used here
+        if kmer_lists_path != NULL:
+            free(kmer_lists_path)
+            kmer_lists_path = NULL
+        if found == P3_READ_OUT_OF_MEMORY:
+            raise MemoryError('Primer3 ran out of memory reading the arguments')
 
-    # NOTE: This repeats the masking setup of primer3_boulder_main.c, which is
-    # not part of the library. The masking direction is set by the library.
-    missing_kmer_lists = (
-        global_settings_data[0].mask_template == 1 and
-        not kmer_lists_path
-    )
-    if global_settings_data[0].mask_template == 1 and kmer_lists_path:
-        global_settings_data[0].mp.window_size = DEFAULT_WORD_LEN_2
-        if global_settings_data[0].masking_parameters_changed == 1:
-            delete_formula_parameters(
-                global_settings_data[0].mp.fp,
-                global_settings_data[0].mp.nlists,
-            )
-            kmer_lists_path_b = _bytes(kmer_lists_path)
-            global_settings_data[0].mp.fp = create_default_formula_parameters(
-                global_settings_data[0].mp.list_prefix,
-                kmer_lists_path_b,
-                &fatal_parse_err,
-            )
-            global_settings_data[0].masking_parameters_changed = 0
+        # 2 evaluates all oligos, see the Primer3 manual
+        p3_set_gs_primer_explain_flag(
+            global_settings_data,
+            read_boulder_record_res.explain_flag,
+        )
 
-    warning = _take_message(&warnings)
-    nonfatal_error = _take_message(&nonfatal_parse_err)
-    fatal_error = _take_message(&fatal_parse_err)
+        # NOTE: This repeats the masking setup of primer3_boulder_main.c,
+        # which is not part of the library. The masking direction is set by
+        # the library.
+        missing_kmer_lists = (
+            global_settings_data[0].mask_template == 1 and
+            not kmer_lists_dir
+        )
+        if global_settings_data[0].mask_template == 1 and kmer_lists_dir:
+            global_settings_data[0].mp.window_size = DEFAULT_WORD_LEN_2
+            if global_settings_data[0].masking_parameters_changed == 1:
+                delete_formula_parameters(
+                    global_settings_data[0].mp.fp,
+                    global_settings_data[0].mp.nlists,
+                )
+                kmer_lists_dir_b = _bytes(kmer_lists_dir)
+                global_settings_data[0].mp.fp = (
+                    create_default_formula_parameters(
+                        global_settings_data[0].mp.list_prefix,
+                        kmer_lists_dir_b,
+                        &fatal_parse_err,
+                    )
+                )
+                global_settings_data[0].masking_parameters_changed = 0
+    finally:
+        warning = _take_message(&warnings)
+        nonfatal_error = _take_message(&nonfatal_parse_err)
+        fatal_error = _take_message(&fatal_parse_err)
     if nonfatal_error or fatal_error:
-        raise ValueError(nonfatal_error or fatal_error)
+        raise ValueError(
+            '; '.join(filter(None, (nonfatal_error, fatal_error))),
+        )
     if missing_kmer_lists:
         raise ValueError(
             'masking template chosen, but path to '
@@ -1380,7 +1467,10 @@ cdef str pdh_wrap_set_seq_args_globals(
     return warning
 
 
-cdef inline seq_lib* pdh_create_seq_lib(object seq_dict) except NULL:
+cdef inline seq_lib* pdh_create_seq_lib(
+        object seq_dict,
+        const char* errfrag,
+) except NULL:
     '''
     Generates a library of sequences for mispriming checks.
     Input is a Python dictionary with <seq name: sequence> key value
@@ -1388,6 +1478,7 @@ cdef inline seq_lib* pdh_create_seq_lib(object seq_dict) except NULL:
 
     Args:
         seq_dict: Sequence disctionary in the format <seq name: sequence>
+        errfrag: name of the library in warnings
 
     Returns:
         pointer to a generated seq_lib
@@ -1432,7 +1523,7 @@ cdef inline seq_lib* pdh_create_seq_lib(object seq_dict) except NULL:
                 'Cannot add seq with non-Unicode/Bytes type to seq_lib',
             )
 
-        status = add_seq_to_seq_lib(sl, seq_c, seq_name_c, NULL)
+        status = add_seq_to_seq_lib(sl, seq_c, seq_name_c, errfrag)
         if status != 0:
             reason = 'out of memory'
             if status > 0:
@@ -1540,7 +1631,7 @@ cdef object pdh_design_output_to_dict(
         global_settings_data,
         sequence_args_data,
         retval,
-        1,  # explain_flag
+        global_settings_data[0].explain_flag,
         _collect_output,
         <void*> collector,
     )
