@@ -81,10 +81,29 @@ include 'thermoanalysis.pxi'
 # The offset and size of a field: compared for the shadow structs in
 # thermoanalysis.pxd and the structs of thal.h
 cdef inline tuple _field(void* struct_ptr, void* field_ptr, size_t size):
+    '''
+    Args:
+        struct_ptr: pointer to a struct
+        field_ptr: pointer to a field of that struct
+        size: size of the field
+
+    Returns:
+        offset and size of the field
+
+    '''
     return (<char*> field_ptr - <char*> struct_ptr, size)
 
 
 cdef bint _shadow_structs_match():
+    '''
+    Compares the shadow structs `p3_thal_args_t` and `p3_thal_results_t` with
+    `thal_args` and `thal_results` of Primer3's `thal.h`
+
+    Returns:
+        True if both have the same size and every field the same offset and
+        size
+
+    '''
     cdef thal_args a
     cdef p3_thal_args_t sa
     cdef thal_results r
@@ -1549,6 +1568,14 @@ cdef int _collect_output(
     `p3_output_fn` callback: adds one output tag to the dictionary in the list
     ``ctx``. An exception cannot pass through the C code, so it is appended to
     the list and the output stopped.
+
+    Args:
+        ctx: list of the output dictionary and the exceptions
+        tag: output tag
+        value: typed value of the tag
+
+    Returns:
+        0 to continue the output, 1 to stop it
 
     '''
     collector = <list> ctx

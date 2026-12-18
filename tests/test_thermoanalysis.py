@@ -185,7 +185,7 @@ class TestLowLevelBindings(unittest.TestCase):
         # A 2-nt sequence is still computed normally (not the sentinel).
         self.assertGreater(bindings.calc_tm('AT'), OLIGOTM_ERROR)
 
-    def test_tm_methods(self):
+    def test_tm_methods(self) -> None:
         '''santalucia_2004 (new in Primer3 3.0) is accepted by name and
         number; unknown numbers are rejected.
         '''

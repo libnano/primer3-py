@@ -55,7 +55,11 @@ _THREAD_LOCAL.thermo_analysis = THERMO_ANALYSIS
 
 
 def _thermo_analysis() -> thermoanalysis.ThermoAnalysis:
-    '''Return the ``ThermoAnalysis`` instance of the calling thread'''
+    '''
+    Returns:
+        the ``ThermoAnalysis`` instance of the calling thread
+
+    '''
     try:
         return _THREAD_LOCAL.thermo_analysis
     except AttributeError:
