@@ -41,8 +41,6 @@ from primer3 import (
 from . import _leakcheck
 from . import _simulatedbindings as simulatedbindings
 
-LOCAL_DIR = os.path.dirname(os.path.realpath(__file__))
-
 
 def _random_template(length: int = 1000, seed: int = 11) -> str:
     '''Deterministic pseudo-random DNA template.'''
@@ -205,49 +203,6 @@ class TestDesignBindings(unittest.TestCase):
                 )
             return ''
 
-    def _convert_boulder_input(
-            self,
-            boulder_str: str,
-    ) -> list[tuple[dict, dict, dict]]:
-        ''' Convert a boulder IO-style input dictionary into bindings /
-        simulated-bindings-friendly dictionaries.
-
-        Args:
-            boulder_str: Boulder formatted string of multiple records
-
-        Returns:
-            list of a tuple of dictionaries of the form::
-
-            [
-                (global_args, seq_args, p3_args),
-                ...
-            ]
-        '''
-        boulder_dicts = argdefaults.parse_multirecord_boulder_io(boulder_str)
-        input_dicts_list = []
-        for bd in boulder_dicts:
-            converted_input = [(k, v) for k, v in bd.items()]
-            global_args = dict(
-                filter(
-                    lambda arg: 'PRIMER_' == arg[0][:7],
-                    converted_input,
-                ),
-            )
-            seq_args = dict(
-                filter(
-                    lambda arg: 'SEQUENCE_' == arg[0][:9],
-                    converted_input,
-                ),
-            )
-            p3_args = dict(
-                filter(
-                    lambda arg: 'P3_' == arg[0][:3],
-                    converted_input,
-                ),
-            )
-            input_dicts_list.append((global_args, seq_args, p3_args))
-        return input_dicts_list
-
     def test_compare_sim(self):
         sequence_template = (
             'GCTTGCATGCCTGCAGGTCGACTCTAGAGGATCCCCCTACATTTTAGCATCAGTGAGTACAGCAT'
@@ -305,124 +260,6 @@ class TestDesignBindings(unittest.TestCase):
             binding_res,
             simulated_binding_res,
         )
-
-    def test_file_based(self):
-        test_file_roots = [
-            'dv_conc_vs_dntp_conc',
-            'long_seq',
-            'p3-tmpl-mispriming',
-            'primer_all_settingsfiles',
-            'primer_check',
-            'primer_end_pathology',
-            'primer_first_base_index',
-            'primer_gc_end',
-            'primer_high_gc_load_set',
-            'primer_high_tm_load_set',
-            'primer_internal',
-            'primer_must_overlap_point',
-            'primer_must_use_th',
-            'primer_num_best',
-            'primer_ok_regions',
-            'primer_overlap_junction',
-            'primer_renewed_tasks',
-            'primer_start_codon',
-            'primer_task_th',
-            'primer_task',
-            'primer_thal_args',
-            'primer_thal_max_seq_error',
-            'primer_tm_lc_masking',
-            'test_compl_error',
-            'test_left_to_right_of_right',
-        ]
-        print()
-        failures = []
-        for fn_root in test_file_roots:
-            base_fp = os.path.join(
-                LOCAL_DIR,
-                'input_files',
-                fn_root,
-            )
-            input_fp = f'{base_fp}_input'
-            log_path = os.path.join(
-                LOCAL_DIR,
-                'input_files_log',
-            )
-            os.makedirs(log_path, exist_ok=True)
-
-            with open(input_fp) as input_fd:
-                input_raw = input_fd.read()
-            input_dicts = self._convert_boulder_input(input_raw)
-
-            sys.stdout.write(f'->Testing file {fn_root:<40}\r')
-            sys.stdout.flush()
-            current_global_args = {}
-
-            log_filepath_sim = os.path.join(log_path, f'{fn_root}_sim.log')
-            if os.path.exists(log_filepath_sim):
-                os.remove(log_filepath_sim)
-            log_filepath_bind = os.path.join(log_path, f'{fn_root}_bind.log')
-            if os.path.exists(log_filepath_bind):
-                os.remove(log_filepath_bind)
-
-            # NOTE: commented out for developement intentionally
-            # sim_std_out_fp = 'sim_stdout.txt'
-            # if os.path.exists(sim_std_out_fp):
-            #     os.remove(sim_std_out_fp)
-            # fd = open(sim_std_out_fp, 'wb')
-            for global_args, seq_args, p3_args in input_dicts:
-                current_global_args.clear()
-                global_args['dump'] = 1
-                test_id = str(seq_args.get('SEQUENCE_ID', ''))
-                current_global_args.update(global_args)
-                current_global_args['DO_LOG_SETTINGS'] = 1
-                current_global_args['LOG_SETTINGS_PATH'] = log_filepath_sim
-
-                simulated_binding_res = simulatedbindings.design_primers(
-                    seq_args,
-                    current_global_args,
-                    # output_log=fd
-                )
-                current_global_args['LOG_SETTINGS_PATH'] = log_filepath_bind
-                wrapper_error = simulated_binding_res.get('PRIMER_ERROR')
-                if wrapper_error is not None:
-                    print(wrapper_error)
-                    with self.assertRaises((OSError, ValueError)):
-                        binding_res = bindings.design_primers(
-                            seq_args,
-                            current_global_args,
-                        )
-                else:
-                    try:
-                        binding_res = bindings.design_primers(
-                            seq_args,
-                            current_global_args,
-                        )
-                    except (OSError, TypeError, ValueError):
-                        if max([
-                            x in p3_args.get('P3_COMMENT', '')
-                            for x in ('complain', 'fail')
-                        ]):
-                            pass
-                        raise
-                    disagreements_str = self._compare_results(
-                        binding_res,
-                        simulated_binding_res,
-                    )
-                    if disagreements_str:
-                        failures.append(
-                            (fn_root, test_id, disagreements_str),
-                        )
-            # fd.close()
-        print(' ' * 60, end='\r')
-        if len(failures):
-            err_msg = (
-                'Failures occured during file testing:\n' +
-                '\n'.join([
-                    '->{}\t{}\n{}'.format(*f)
-                    for f in failures
-                ])
-            )
-            raise RuntimeError(err_msg)
 
     @unittest.skipIf(
         sys.platform == 'win32',

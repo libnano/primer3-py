@@ -256,6 +256,9 @@ def unwrap(k: str, v: str) -> tuple[str, Any]:
     Returns
         Key, Value tuple where the value is correctly typed in python
     '''
+    if v == '':
+        # An empty value means that the tag is not set
+        return k, v
     rv = v
 
     def cond_int(s):
@@ -351,8 +354,10 @@ def parse_multirecord_boulder_io(boulder_str: str) -> list[dict[str, str]]:
         list of dicts per record
     '''
     data_dict_list = []
-    for record in re.split('=\r?\n', boulder_str):
-        if record == '':
+    # A record ends with a line holding only '='; a tag can have an empty
+    # value, and the last line can lack the line end
+    for record in re.split(r'(?m)^=\r?$\n?', boulder_str):
+        if record.strip() == '':
             continue
         data_dict: dict[str, Any] = {}
         for line in record.split('\n'):

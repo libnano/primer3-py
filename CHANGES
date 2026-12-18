@@ -76,6 +76,14 @@
   values are no longer rounded to single precision.
 - The sdist includes `tests/thermo_standard_values.json`, so the tests run from
   an unpacked sdist, and the release workflow runs all tests on each wheel.
+- `argdefaults.parse_multirecord_boulder_io()` no longer splits a record at a
+  tag with an empty value, and keeps the empty value as `''`.
+- The tests compare `design_primers()` with `primer3_core` on every record of
+  the test inputs of Primer3 (set `PRIMER3_PY_FULL_TESTS=1` for the slow ones),
+  and `calc_tm()` with Primer3's table of melting temperatures. They read these
+  files from the submodule, which replaces the old copies in
+  `tests/input_files`, and skip them when the submodule is missing, as in the
+  sdist. Removed the unused `tests/checkdatasets.py` and its 2018 data.
 
 ## Version 2.4.0 (October 21, 2026)
 
