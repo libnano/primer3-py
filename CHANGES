@@ -67,6 +67,8 @@
   Windows.
 - Removed `primer3.thermoanalysis.load_thermo_params()`: the default
   thermodynamic tables are compiled into Primer3.
+- `ThermoResult.check_exc()` raises `RuntimeError` with a `str` message instead
+  of `bytes`.
 - Cython API: `_ThermoAnalysis.calc_*_c` methods no longer have the argument
   `c_ascii_structure`.
 - `ThermoAnalysis.dmso_conc`, `dmso_fact`, `formamide_conc` and

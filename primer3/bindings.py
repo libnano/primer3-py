@@ -50,14 +50,12 @@ DEFAULT_P3_ARGS = argdefaults.Primer3PyArguments()
 # sets its arguments on an instance and then calculates, so threads must not
 # share one: every other thread gets its own from `_thermo_analysis()`.
 THERMO_ANALYSIS = thermoanalysis.ThermoAnalysis()
-_THERMO_ANALYSIS_IMPORT_THREAD = threading.get_ident()
 _THREAD_LOCAL = threading.local()
+_THREAD_LOCAL.thermo_analysis = THERMO_ANALYSIS
 
 
 def _thermo_analysis() -> thermoanalysis.ThermoAnalysis:
     '''Return the ``ThermoAnalysis`` instance of the calling thread'''
-    if threading.get_ident() == _THERMO_ANALYSIS_IMPORT_THREAD:
-        return THERMO_ANALYSIS
     try:
         return _THREAD_LOCAL.thermo_analysis
     except AttributeError:

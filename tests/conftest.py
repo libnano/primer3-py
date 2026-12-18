@@ -24,6 +24,7 @@ bindings. The package itself does not install them.
 import os
 import subprocess
 import sys
+import warnings
 
 from .wrappers import (
     BINARY_EXT,
@@ -35,15 +36,26 @@ PROGRAMS = ['oligotm', 'ntthal', 'primer3_core']
 
 def pytest_sessionstart(session):
     targets = [f'{name}{BINARY_EXT}' for name in PROGRAMS]
-    if all(
-        os.path.isfile(os.path.join(LIBPRIMER3_PATH, fn)) for fn in targets
-    ):
-        return
     if sys.platform == 'win32':
         cmd = ['mingw32-make', *targets, 'TESTOPTS=--windows']
     else:
         cmd = ['make', *targets]
-    result = subprocess.run(cmd, cwd=LIBPRIMER3_PATH)
+    # Always run make: it rebuilds the programs when the Primer3 sources
+    # changed, for example after updating the submodule, and does nothing
+    # otherwise
+    try:
+        result = subprocess.run(cmd, cwd=LIBPRIMER3_PATH)
+    except FileNotFoundError:
+        if all(
+            os.path.isfile(os.path.join(LIBPRIMER3_PATH, fn))
+            for fn in targets
+        ):
+            warnings.warn(
+                f'{cmd[0]} not found; the tests use the Primer3 programs in '
+                f'{LIBPRIMER3_PATH}, which may be out of date',
+            )
+            return
+        raise
     if result.returncode != 0:
         raise RuntimeError(
             f'Building the Primer3 programs for the tests failed: '

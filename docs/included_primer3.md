@@ -16,8 +16,9 @@ which are not part of Primer3 yet.
 | `feat/read-boulder-from-string` | `read_boulder_record_from_string()` reads a record from memory | Passing the design arguments |
 | `feat/seq-lib-api` | Public functions to build a `seq_lib` in memory | `misprime_lib` and `mishyb_lib` |
 | `feat/print-boulder-callback` | `p3_output_record()` passes each output value to a callback | The result dictionary |
-| `fix/msvc-constant-initializers` | The default thermodynamic tables are initialized with constant expressions | Building with the Microsoft compiler |
-| `fix/reentrant-tm-and-thal` | `thal()` and `seqtm()` use no static variables; `seqtm()` uses the nearest-neighbor formula up to `nn_max_len` also above 36 bases; `masker.c` builds with the Microsoft compiler | Calculations in threads, `calc_tm` up to `max_nn_length`, Windows |
+| `fix/msvc-constant-initializers` | The default thermodynamic tables are initialized with constant expressions; `masker.c` and `thal.c` build without `<unistd.h>` | Building with the Microsoft compiler |
+| `fix/thread-safe-thal-and-oligotm` | `thal()` and the Owczarzy Tm use no static variables, and `thal()` reads the trace variables once per call | Calculations in threads |
+| `fix/seqtm-nn-max-len` | `seqtm()` uses the nearest-neighbor formula up to `nn_max_len`, also above 36 bases | `calc_tm` up to `max_nn_length` |
 
 ## What is compiled
 

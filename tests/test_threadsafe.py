@@ -179,10 +179,11 @@ class TestThermoAnalysisInThread(unittest.TestCase):
             cases.append((seq, make_random_params()))
 
         def calculate(seq, params):
-            taf = thermoanalysis.ThermoAnalysis(
-                salt_correction_method='owczarzy',
-            )
-            taf.set_thermo_args(**params)
+            taf = thermoanalysis.ThermoAnalysis()
+            # set_thermo_args() sets every argument it is not given to its
+            # default
+            taf.set_thermo_args(**params, salt_corrections_method='owczarzy')
+            assert taf.salt_correction_method == 'owczarzy'
             hairpin = taf.calc_hairpin(seq, output_structure=True)
             return (
                 hairpin.tm,
