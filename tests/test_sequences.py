@@ -27,6 +27,7 @@ between different types of structures (hairpins, heterodimers, end stability).
 from __future__ import print_function
 
 import json
+import os
 import unittest
 from typing import Any
 
@@ -136,9 +137,17 @@ def calculate_thermo_values() -> dict[str, Any]:
     return results
 
 
+# Next to this file, so that the tests also run from another directory, as
+# with cibuildwheel
+THERMO_VALUES_PATH = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)),
+    'thermo_standard_values.json',
+)
+
+
 def save_thermo_values(
         values: dict[str, Any],
-        filename: str = 'tests/thermo_standard_values.json',
+        filename: str = THERMO_VALUES_PATH,
 ) -> None:
     '''Save thermodynamic values to a JSON file'''
     with open(filename, 'w') as f:
@@ -146,7 +155,7 @@ def save_thermo_values(
 
 
 def load_thermo_values(
-        filename: str = 'tests/thermo_standard_values.json',
+        filename: str = THERMO_VALUES_PATH,
 ) -> dict[str, Any]:
     '''Load thermodynamic values from a JSON file'''
     with open(filename, 'r') as f:
