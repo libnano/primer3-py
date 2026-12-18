@@ -19,19 +19,23 @@ tests.test_threadsafe
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Unit tests for the :class:`thermoanalysis.ThermoAnalysis` calls are thread-safe
-using the new `thalflex` code
+using the Primer3 `thal` code
 
 NOTE: It's challenging to get a race condition to compromise thread safety
 as the thal() calls are very fast
 
 '''
 import random
+import sys
 import threading
 import time
 import unittest
 from typing import Any
 
-from primer3 import thermoanalysis  # type: ignore
+from primer3 import (  # type: ignore
+    bindings,
+    thermoanalysis,
+)
 
 
 def make_random_params() -> dict[str, Any]:
@@ -162,6 +166,99 @@ class TestThermoAnalysisInThread(unittest.TestCase):
             self.assertEqual(new_res.dh, res.dh)
         print(f'total: {(time.time() - t0):0.2}')
 
+    def test_hairpin_and_tm_thread_safety(self):
+        '''Hairpins with structures and Tm calculations with the Owczarzy
+        salt correction, which both release the GIL, give the same results in
+        threads as in sequence.
+        '''
+        cases = []
+        for i in range(400):
+            seq = ''.join(
+                random.choice('ACGT') for _ in range(random.randint(15, 59))
+            )
+            cases.append((seq, make_random_params()))
+
+        def calculate(seq, params):
+            taf = thermoanalysis.ThermoAnalysis()
+            # set_thermo_args() sets every argument it is not given to its
+            # default
+            taf.set_thermo_args(**params, salt_corrections_method='owczarzy')
+            assert taf.salt_correction_method == 'owczarzy'
+            hairpin = taf.calc_hairpin(seq, output_structure=True)
+            return (
+                hairpin.tm,
+                hairpin.dg,
+                hairpin.ascii_structure,
+                taf.calc_tm(seq),
+            )
+
+        expected = [calculate(seq, params) for seq, params in cases]
+        thread_count = 8
+        results: list[list[Any]] = [[] for _ in range(thread_count)]
+
+        def work(i):
+            for _ in range(5):
+                results[i].append(
+                    [calculate(seq, params) for seq, params in cases],
+                )
+
+        thread_list = [
+            threading.Thread(target=work, args=(i,))
+            for i in range(thread_count)
+        ]
+        for t in thread_list:
+            t.start()
+        for t in thread_list:
+            t.join()
+        for thread_results in results:
+            self.assertEqual(len(thread_results), 5)
+            for result in thread_results:
+                self.assertEqual(result, expected)
+
+    def test_bindings_thread_arguments(self):
+        '''The functions of `primer3.bindings` use the arguments of their own
+        call, also when other threads call them with other arguments at the
+        same time (issue #187).
+        '''
+        seq = 'GTAAAACGACGGCCAGTCCCAGTCACGACGTTGTAAAACG'
+        expected = {
+            mv: (
+                bindings.calc_homodimer(seq, mv_conc=mv).dg,
+                bindings.calc_hairpin(seq, mv_conc=mv).dg,
+                bindings.calc_tm(seq, mv_conc=mv),
+            )
+            for mv in (20, 200)
+        }
+        self.assertNotEqual(expected[20], expected[200])
+        wrong: list[Any] = []
+
+        def work(mv):
+            for _ in range(500):
+                got = (
+                    bindings.calc_homodimer(seq, mv_conc=mv).dg,
+                    bindings.calc_hairpin(seq, mv_conc=mv).dg,
+                    bindings.calc_tm(seq, mv_conc=mv),
+                )
+                if got != expected[mv]:
+                    wrong.append((mv, got))
+
+        # Switch threads as often as possible, so that a thread is often
+        # interrupted between setting its arguments and calculating
+        switch_interval = sys.getswitchinterval()
+        sys.setswitchinterval(1e-6)
+        try:
+            thread_list = [
+                threading.Thread(target=work, args=(mv,))
+                for mv in (20, 200) * 4
+            ]
+            for t in thread_list:
+                t.start()
+            for t in thread_list:
+                t.join()
+        finally:
+            sys.setswitchinterval(switch_interval)
+        self.assertEqual(wrong, [])
+
     def test_primer_design_thread_safety(self):
         '''Test primer design (`run_design`) for thread safety
 
@@ -243,6 +340,8 @@ class TestThermoAnalysisInThread(unittest.TestCase):
             )
             thread_list.append(t)
             t.start()
+        for t in thread_list:
+            t.join()
         print(f'total: {(time.time() - t0):0.2}')
 
         taf = thermoanalysis.ThermoAnalysis()

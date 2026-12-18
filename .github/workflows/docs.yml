@@ -37,6 +37,7 @@ jobs:
     - name: Checkout repository
       uses: actions/checkout@v4
       with:
+        submodules: true
         fetch-depth: 1  # Shallow clone is fine for docs
         persist-credentials: false  # Don't persist credentials as we use PRIMER3_TOKEN explicitly
 

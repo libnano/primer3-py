@@ -11,12 +11,17 @@ recursive-include docs *.rst *.py *.md
 
 # Source files
 include primer3/*.pxd primer3/*.pxi primer3/*.pyx primer3/*.h
-recursive-include primer3/src/libprimer3 *.h *.c *.txt *.ds *.dh Makefile
-include primer3/src/libprimer3/klib/khash.h
-include primer3/src/libprimer3/klib/README.md
+include primer3/src/primer3/LICENSE primer3/src/primer3/README.md
+include primer3/src/primer3/src/Makefile
+include primer3/src/primer3/src/*.h primer3/src/primer3/src/*.c
+include primer3/src/primer3/src/*.cc primer3/src/primer3/src/*.txt
+include primer3/src/primer3/src/primer3_config/*
+# Large, and not needed to build
+prune primer3/src/primer3/kmer_lists
+prune primer3/src/primer3/test
 
 # Tests and examples
-recursive-include tests *.py *.json *_input thal_output
+recursive-include tests *.py *_input *.json
 recursive-include examples *.py
 
 # Debug and profiling

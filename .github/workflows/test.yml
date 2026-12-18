@@ -68,6 +68,8 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
+      with:
+        submodules: true
     - name: Set up Python ${{ matrix.python-version }}
       uses: actions/setup-python@v5
       with:
@@ -78,4 +80,8 @@ jobs:
         python -m pip install --upgrade pip
         python -m pip install -e ".[dev]"
     - name: Run tests
+      # Compare with primer3_core on every record of Primer3's test inputs
+      # once per OS
+      env:
+        PRIMER3_PY_FULL_TESTS: ${{ matrix.python-version == '3.13' && '1' || '0' }}
       run: pytest

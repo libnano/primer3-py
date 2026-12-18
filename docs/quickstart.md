@@ -31,7 +31,7 @@ For development or to work with the latest code:
 
 1. Clone the repository:
    ```console
-   $ git clone https://github.com/libnano/primer3-py
+   $ git clone --recurse-submodules https://github.com/libnano/primer3-py
    $ cd primer3-py
    ```
 
@@ -102,9 +102,8 @@ mirror the BoulderIO input files required by the Primer3 binaries. There
 are numerous examples of how to use the pipeline in the `tests/` directory.
 
 For documentation regarding the input and output parameters of the pipeline,
-please see the [Primer3 2.6.1 documentation](https://htmlpreview.github.io/?https://github.com/primer3-org/primer3/blob/v2.6.1/src/primer3_manual.htm) (the underlying library for
-this package is a derivative of v2.6.1 with selected later upstream bug fixes
-applied; see [](included_primer3_modifications.md)).
+please see the [Primer3 manual](https://htmlpreview.github.io/?https://github.com/libnano/primer3/blob/primer3-py-integration/src/primer3_manual.htm)
+(see [](included_primer3.md) for the included version).
 
 It is worth noting that some of the inputs deviate from the string format
 described in the Primer3 documentation, with notable exceptions being related
@@ -212,7 +211,7 @@ If you'd like to run the tests yourself:
 
 ```console
 # Clone the repository
-$ git clone https://github.com/libnano/primer3-py
+$ git clone --recurse-submodules https://github.com/libnano/primer3-py
 $ cd primer3-py
 
 # Create and activate a virtual environment

@@ -52,7 +52,7 @@ DEFAULT_P3_ARGS = Primer3PyArguments()
 # TODO: remove after update to primer3 >= 2.5.0
 LOCAL_DIR = os.path.dirname(os.path.realpath(__file__))
 PACKAGE_DIR = os.path.dirname(LOCAL_DIR)
-LIBPRIMER3_PATH = pjoin(PACKAGE_DIR, 'primer3', 'src', 'libprimer3')
+LIBPRIMER3_PATH = pjoin(PACKAGE_DIR, 'primer3', 'src', 'primer3', 'src')
 THERMO_PATH = pjoin(
     LIBPRIMER3_PATH,
     'primer3_config',

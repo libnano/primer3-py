@@ -2,27 +2,88 @@
 
 ## Unreleased
 
-- **Stop shipping Amplicon3 in wheels.** The `amplicon3_core` program and the
-  `amplicontm.c` / `amplicontm.h` / `amplicontm_main.c` sources are GPL-3
-  licensed (derived from DECIPHER), while primer3-py is GPL-2.0-or-later, and
-  the bindings do not use them. They are no longer installed in wheels (the
-  sdist still contains the sources, which the Primer3 `make` build needs).
-- Build the bundled Primer3 programs (`primer3_core`, `ntthal`, ...) for the
-  target architecture when cross-compiling macOS wheels: `ARCHFLAGS` is now
-  passed to `make`, so x86_64 wheels built on arm64 runners no longer contain
-  arm64 programs.
-- Store `ThermoAnalysis.dmso_conc`, `dmso_fact`, `formamide_conc` and
-  `annealing_temp_c` as C `double` (as the Primer3 library takes them) instead
-  of 32-bit `float`, so values are no longer rounded to single precision (for
-  example `dmso_fact=0.6` was stored as `0.6000000238418579`).
-- Simplify the `PRIMER_THERMODYNAMIC_PARAMETERS_PATH` /
-  `PRIMER_MASK_KMERLIST_PATH` handling: the `./` and `../` prefix checks could
-  never match, so relative paths that are not existing directories are joined
-  to the bundled `libprimer3` directory as before.
-- Include `tests/thermo_standard_values.json` in the sdist so the test suite
-  runs from an unpacked source distribution.
-- Run the whole test suite, not just `tests/test_thermoanalysis.py`, against
-  each built wheel in the release workflow.
+- **Use Primer3 3.0 (in development) as a git submodule** in
+  `primer3/src/primer3` instead of a modified copy of v2.6.1. Clone with
+  `--recurse-submodules`, or run `git submodule update --init`.
+- **Results change**, because Primer3 3.0 corrects thermodynamic parameters and
+  the search for structures, and changes defaults. See "release 3.0.0" in
+  `primer3/src/primer3/src/release_notes.txt`.
+  - Values of `calc_hairpin`, `calc_homodimer`, `calc_heterodimer` and
+    `calc_end_stability` change, and `design_primers` can pick other primers.
+    Nearly every sequence has a hairpin now, often with a low Tm. `calc_tm` is
+    not affected.
+  - Defaults of `design_primers` that changed include `PRIMER_LIBERAL_BASE`
+    (unknown bases in the template give a warning instead of an error),
+    `PRIMER_MAX_END_STABILITY`, the template mispriming limits, the 3' distance
+    limits and the internal oligo salt and Tm settings. Negative penalty
+    weights are an error; weights without effect give a warning.
+  - `ascii_structure` and `ascii_structure_lines` have a new format: a line with
+    the values, then the drawing of the structure. The drawing contains
+    non-ASCII characters (`°` and box-drawing characters), which a console with
+    a legacy Windows code page may not print.
+  - The `PRIMER_*_STRUCT` values of `design_primers` are escaped as in the
+    output of `primer3_core` (`\n`, `U+2510`, `&deg;`).
+  - DMSO and formamide also correct the Tm of hairpins and dimers. Set them on
+    `ThermoAnalysis` (`dmso_conc`, `dmso_fact`, `formamide_conc`).
+- Output of `design_primers`:
+  - Tags that end with `_STUCT` end with `_STRUCT`.
+    `PRIMER_PAIR_{i}_TEMPLATE_MISPRIMING_STUCT` is gone: Primer3 has no pair
+    structure.
+  - `PRIMER_INTERNAL_{i}_LIBRARY_MISPRIMING` is `..._LIBRARY_MISHYB`.
+  - `PROBLEMS` values are `str` instead of `bytes`.
+  - `PRIMER_{LEFT,RIGHT,PAIR}_{i}_TEMPLATE_MISPRIMING` are new in the default
+    output. With `PRIMER_THERMODYNAMIC_TEMPLATE_ALIGNMENT=1`,
+    `PRIMER_{LEFT,RIGHT}_{i}_TEMPLATE_MISPRIMING_TH` are returned too, not only
+    the pair value.
+  - New: `PRIMER_{LEFT,RIGHT}_{i}_MIN_END_SEQ_QUALITY` (with
+    `SEQUENCE_QUALITY`) and `PRIMER_INTERNAL_{i}_REVERSE_COMPLEMENTED` (with
+    `PRIMER_INTERNAL_REV_COMP_G_RICH`).
+  - The lists `PRIMER_LEFT`, `PRIMER_RIGHT` and `PRIMER_INTERNAL` contain all
+    values of the oligo tags, for example `HAIRPIN_STRUCT` with
+    `PRIMER_SECONDARY_STRUCTURE_ALIGNMENT=1` and `SELF_END` without
+    thermodynamic alignment.
+  - `PRIMER_STOP_CODON_POSITION` counts from the first base index.
+  - Warnings from reading the arguments are part of `PRIMER_WARNING`, and
+    warnings about a library name it as `primer3_core` does.
+  - `PRIMER_LEFT_EXPLAIN`, `PRIMER_RIGHT_EXPLAIN` and `PRIMER_PAIR_EXPLAIN` are
+    returned by default, as before, but no longer with `PRIMER_EXPLAIN_FLAG=0`.
+- `PRIMER_THERMODYNAMIC_PARAMETERS_PATH`, in the global or the sequence
+  arguments, applies only to the design it is passed to. It used to change all
+  later calculations in the process. An empty value means the built-in tables.
+  Loading tables is not safe while other threads run thermodynamic
+  calculations.
+- `tm_method` accepts `santalucia_2004` (2), new in Primer3 3.0. Unknown integer
+  values of `tm_method` and `salt_correction_method` raise `ValueError`.
+- `calc_hairpin`, `calc_homodimer`, `calc_heterodimer`, `calc_end_stability`
+  and `calc_tm` can run in several threads at the same time. The functions of
+  `primer3.bindings` give each thread its own `ThermoAnalysis`, so calls in
+  threads no longer crash or use the arguments of another thread (#187). A
+  `ThermoAnalysis` object should still not be shared between threads.
+- The package no longer installs the Primer3 programs (`primer3_core`,
+  `ntthal`, `oligotm`, ...) or Primer3's C sources; it never ran them. Building
+  from source no longer needs `make` (or MinGW on Windows). The tests build the
+  programs they compare with.
+- Fix a memory leak in designs with template masking, and support masking on
+  Windows.
+- Removed `primer3.thermoanalysis.load_thermo_params()`: the default
+  thermodynamic tables are compiled into Primer3.
+- `ThermoResult.check_exc()` raises `RuntimeError` with a `str` message instead
+  of `bytes`.
+- Cython API: `_ThermoAnalysis.calc_*_c` methods no longer have the argument
+  `c_ascii_structure`.
+- `ThermoAnalysis.dmso_conc`, `dmso_fact`, `formamide_conc` and
+  `annealing_temp_c` are stored as C `double` instead of 32-bit `float`, so
+  values are no longer rounded to single precision.
+- The sdist includes `tests/thermo_standard_values.json`, so the tests run from
+  an unpacked sdist, and the release workflow runs all tests on each wheel.
+- `argdefaults.parse_multirecord_boulder_io()` no longer splits a record at a
+  tag with an empty value, and keeps the empty value as `''`.
+- The tests compare `design_primers()` with `primer3_core` on every record of
+  the test inputs of Primer3 (set `PRIMER3_PY_FULL_TESTS=1` for the slow ones),
+  and `calc_tm()` with Primer3's table of melting temperatures. They read these
+  files from the submodule, which replaces the old copies in
+  `tests/input_files`, and skip them when the submodule is missing, as in the
+  sdist. Removed the unused `tests/checkdatasets.py` and its 2018 data.
 
 ## Version 2.4.0 (October 21, 2026)
 

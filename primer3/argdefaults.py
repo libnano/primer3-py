@@ -27,7 +27,7 @@ from typing import (
 )
 
 LOCAL_DIR = os.path.dirname(os.path.realpath(__file__))
-LIBPRIMER3_DIR = os.path.join(LOCAL_DIR, 'src', 'libprimer3')
+LIBPRIMER3_DIR = os.path.join(LOCAL_DIR, 'src', 'primer3', 'src')
 
 
 @dataclasses.dataclass()
@@ -95,12 +95,16 @@ def _wrap_path_fix(k: str, v: str) -> str:
         v: path value
 
     Returns:
-        absolute path
+        absolute path, or an empty string for an empty value, which means the
+        default (for example the built-in thermodynamic parameters)
 
     Raises:
         ValueError: path not found for key
     '''
+    if v == '':
+        return v
     if not os.path.isdir(v):
+        # Relative to the Primer3 source directory, also for '../'
         x = os.path.join(LIBPRIMER3_DIR, v)
     else:
         x = v
@@ -252,6 +256,9 @@ def unwrap(k: str, v: str) -> tuple[str, Any]:
     Returns
         Key, Value tuple where the value is correctly typed in python
     '''
+    if v == '':
+        # An empty value means that the tag is not set
+        return k, v
     rv = v
 
     def cond_int(s):
@@ -347,8 +354,10 @@ def parse_multirecord_boulder_io(boulder_str: str) -> list[dict[str, str]]:
         list of dicts per record
     '''
     data_dict_list = []
-    for record in re.split('=\r?\n', boulder_str):
-        if record == '':
+    # A record ends with a line holding only '='; a tag can have an empty
+    # value, and the last line can lack the line end
+    for record in re.split(r'(?m)^=\r?$\n?', boulder_str):
+        if record.strip() == '':
             continue
         data_dict: dict[str, Any] = {}
         for line in record.split('\n'):

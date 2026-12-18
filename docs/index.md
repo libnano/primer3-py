@@ -17,20 +17,22 @@ Routine oligo analysis is extremely simple:
 >>> primer3.calc_tm('GTAAAACGACGGCCAGT')
 54.695494691112515
 >>> primer3.calc_hairpin('CCCCCATCCGATCAGGGGG')
-ThermoResult(structure_found=True, tm=66.75, dg=-3176.92, dh=-36300.00, ds=-106.80)
+ThermoResult(structure_found=True, tm=64.64, dg=-2970.46, dh=-36300.00, ds=-107.46)
 ```
 
-... and `fast` (**1000X** faster than traditional subprocess wrappers):
+... and `fast` (**1000X** faster than traditional subprocess wrappers). In a
+source checkout, `tests.wrappers` calls Primer3's programs, which running the
+tests builds:
 
 ```python
 In [1]: import primer3
 
-In [2]: import tests.wrapper
+In [2]: from tests import wrappers
 
 In [3]: %timeit primer3.calc_tm('GTAAAACGACGGCCAGT')
 100000 loops, best of 3: 4.74 µs per loop
 
-In [4]: %timeit tests.wrappers.calc_tm('GTAAAACGACGGCCAGT')
+In [4]: %timeit wrappers.calc_tm('GTAAAACGACGGCCAGT')
 100000 loops, best of 3: 5.78 ms per loop
 ```
 
@@ -43,8 +45,8 @@ IO for your automated workflows.
 the Primer3 design engine. Please contact the Primer3 dev team with your
 questions: https://github.com/primer3-org/primer3 **
 
-A copy of the Primer3 2.6.1 design parameters manual can be found at:
-[primer3 v2.6.1 manual](https://htmlpreview.github.io/?https://github.com/primer3-org/primer3/blob/v2.6.1/src/primer3_manual.htm)
+A copy of the Primer3 design parameters manual can be found at:
+[Primer3 manual](https://htmlpreview.github.io/?https://github.com/libnano/primer3/blob/primer3-py-integration/src/primer3_manual.htm)
 
 ## Contents
 
@@ -56,7 +58,7 @@ api/index
 development
 cython_help
 miscellany
-included_primer3_modifications
+included_primer3
 changes_link
 ```
 

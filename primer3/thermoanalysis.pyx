@@ -52,14 +52,11 @@ Calculations are performed under the following paradigm:
 
 '''
 from cython cimport typeof
-from libc.stdlib cimport (
-    free,
-    malloc,
-)
-from libc.string cimport strlen
+from libc.stdlib cimport free
 
 import atexit
 import os.path as op
+import re
 import warnings as pywarnings
 from typing import (
     Any,
@@ -76,12 +73,93 @@ cimport primer3.p3helpers as p3h
 # The goal is remove this requirement in related changes in v1.1.x+ minor
 # release
 
-_DID_LOAD_THERM_PARAMS = False
-_DEFAULT_WORD_LEN_2 = 16  # see masker.h
 DEFAULT_P3_ARGS = argdefaults.Primer3PyArguments()
 SNAKE_CASE_DEPRECATED_MSG = 'Function deprecated please use "%s" instead'
 
 include 'thermoanalysis.pxi'
+
+# The offset and size of a field: compared for the shadow structs in
+# thermoanalysis.pxd and the structs of thal.h
+cdef inline tuple _field(void* struct_ptr, void* field_ptr, size_t size):
+    '''
+    Args:
+        struct_ptr: pointer to a struct
+        field_ptr: pointer to a field of that struct
+        size: size of the field
+
+    Returns:
+        offset and size of the field
+
+    '''
+    return (<char*> field_ptr - <char*> struct_ptr, size)
+
+
+cdef bint _shadow_structs_match():
+    '''
+    Compares the shadow structs `p3_thal_args_t` and `p3_thal_results_t` with
+    `thal_args` and `thal_results` of Primer3's `thal.h`
+
+    Returns:
+        True if both have the same size and every field the same offset and
+        size
+
+    '''
+    cdef thal_args a
+    cdef p3_thal_args_t sa
+    cdef thal_results r
+    cdef p3_thal_results_t sr
+    if (
+        sizeof(p3_thal_args_t) != sizeof(thal_args) or
+        sizeof(p3_thal_results_t) != sizeof(thal_results)
+    ):
+        return False
+    return [
+        _field(&a, &a.type, sizeof(a.type)),
+        _field(&a, &a.maxLoop, sizeof(a.maxLoop)),
+        _field(&a, &a.mv, sizeof(a.mv)),
+        _field(&a, &a.dv, sizeof(a.dv)),
+        _field(&a, &a.dntp, sizeof(a.dntp)),
+        _field(&a, &a.dna_conc, sizeof(a.dna_conc)),
+        _field(&a, &a.temp, sizeof(a.temp)),
+        _field(&a, &a.dimer, sizeof(a.dimer)),
+        _field(&a, &a.dmso_conc, sizeof(a.dmso_conc)),
+        _field(&a, &a.dmso_fact, sizeof(a.dmso_fact)),
+        _field(&a, &a.formamide_conc, sizeof(a.formamide_conc)),
+        _field(&r, &r.msg, sizeof(r.msg)),
+        _field(&r, &r.temp, sizeof(r.temp)),
+        _field(&r, &r.dg, sizeof(r.dg)),
+        _field(&r, &r.ds, sizeof(r.ds)),
+        _field(&r, &r.dh, sizeof(r.dh)),
+        _field(&r, &r.align_end_1, sizeof(r.align_end_1)),
+        _field(&r, &r.align_end_2, sizeof(r.align_end_2)),
+        _field(&r, &r.sec_struct, sizeof(r.sec_struct)),
+    ] == [
+        _field(&sa, &sa.type, sizeof(sa.type)),
+        _field(&sa, &sa.maxLoop, sizeof(sa.maxLoop)),
+        _field(&sa, &sa.mv, sizeof(sa.mv)),
+        _field(&sa, &sa.dv, sizeof(sa.dv)),
+        _field(&sa, &sa.dntp, sizeof(sa.dntp)),
+        _field(&sa, &sa.dna_conc, sizeof(sa.dna_conc)),
+        _field(&sa, &sa.temp, sizeof(sa.temp)),
+        _field(&sa, &sa.dimer, sizeof(sa.dimer)),
+        _field(&sa, &sa.dmso_conc, sizeof(sa.dmso_conc)),
+        _field(&sa, &sa.dmso_fact, sizeof(sa.dmso_fact)),
+        _field(&sa, &sa.formamide_conc, sizeof(sa.formamide_conc)),
+        _field(&sr, &sr.msg, sizeof(sr.msg)),
+        _field(&sr, &sr.temp, sizeof(sr.temp)),
+        _field(&sr, &sr.dg, sizeof(sr.dg)),
+        _field(&sr, &sr.ds, sizeof(sr.ds)),
+        _field(&sr, &sr.dh, sizeof(sr.dh)),
+        _field(&sr, &sr.align_end_1, sizeof(sr.align_end_1)),
+        _field(&sr, &sr.align_end_2, sizeof(sr.align_end_2)),
+        _field(&sr, &sr.sec_struct, sizeof(sr.sec_struct)),
+    ]
+
+
+# The shadow structs in thermoanalysis.pxd must match the library's structs
+# field by field: Cython uses its own declarations
+if not _shadow_structs_match():
+    raise ImportError('thermoanalysis.pxd does not match the Primer3 thal.h')
 
 Str_Bytes_T = Union[str, bytes]
 
@@ -107,41 +185,13 @@ cdef inline bytes _bytes(s):
             raise TypeError(f'Expected str or bytes, got {type(s)}')
 
 
-# ~~~~~~~~~ Load base thermodynamic parameters into memory from file ~~~~~~~~ #
-def load_thermo_params():
-    global _DID_LOAD_THERM_PARAMS
-
-    cdef:
-        char*           p3_cfg_path_bytes_c
-        thal_results    thalres
-        thal_parameters thermodynamic_parameters
-
-    if _DID_LOAD_THERM_PARAMS is True:
-        return
-
-    p3_cfg_path = op.join(
-        op.dirname(op.realpath(__file__)),
-        'src',
-        'libprimer3',
-        'primer3_config',
-        '',  # Add trailing slash (OS-ind) req'd by primer3 lib
-    )
-
-    # read default thermodynamic parameters
-    p3_cfg_path_bytes = p3_cfg_path.encode('utf-8')
-    p3_cfg_path_bytes_c = p3_cfg_path_bytes
-
-    thal_set_null_parameters(&thermodynamic_parameters)
-    thal_load_parameters(p3_cfg_path_bytes_c, &thermodynamic_parameters, &thalres)
-    # set_default_thal_parameters(&thermodynamic_parameters)
-    try:
-        if get_thermodynamic_values(&thermodynamic_parameters, &thalres) != 0:
-            raise OSError(
-                f'Could not load thermodynamic config file {p3_cfg_path}'
-            )
-    finally:
-        thal_free_parameters(&thermodynamic_parameters)
-    _DID_LOAD_THERM_PARAMS = True
+cdef void _destroy_global_settings(p3_global_settings* settings) noexcept:
+    '''Frees the settings and their masking models, which
+    `p3_destroy_global_settings` leaves to the caller'''
+    if settings != NULL:
+        delete_formula_parameters(settings[0].mp.fp, settings[0].mp.nlists)
+        settings[0].mp.fp = NULL
+        p3_destroy_global_settings(settings)
 
 
 def _thal_structures_cleanup():
@@ -158,6 +208,27 @@ def precision(x, pts=None):
 # ~~~~~~~~~~~~~~ Thermodynamic calculations class declarations ~~~~~~~~~~~~~~ #
 
 
+def _unescape_drawing(drawing: str) -> str:
+    '''
+    Primer3 returns the drawing of a structure escaped to fit into one line of
+    Boulder-IO output
+
+    Args:
+        drawing: drawing with line breaks as ``\\n``, box-drawing characters as
+            for example ``U+2510`` and degree signs as ``&deg;``
+
+    Returns:
+        the drawing as plain text with several lines
+
+    '''
+    drawing = re.sub(
+        r'U\+([0-9A-Fa-f]{4})',
+        lambda match: chr(int(match[1], 16)),
+        drawing,
+    )
+    return drawing.replace('\\n', '\n').replace('&deg;', '\N{DEGREE SIGN}')
+
+
 cdef class ThermoResult:
     ''' Class that wraps the ``thal_results`` struct from libprimer3
     to expose tm, dg, dh, and ds values that result from a :meth:`calc_hairpin`,
@@ -167,7 +238,8 @@ cdef class ThermoResult:
     '''
 
     def __cinit__(self):
-        self.thalres.no_structure = 0
+        self.thalres.msg[0] = 0
+        self.thalres.temp = 0.0
         self.thalres.ds = self.thalres.dh = self.thalres.dg = 0.0
         self.thalres.align_end_1 = self.thalres.align_end_2 = 0
         self.thalres.sec_struct = NULL
@@ -177,7 +249,12 @@ cdef class ThermoResult:
         ''' Whether or not a structure (hairpin, dimer, etc) was found as a
         result of the calculation.
         '''
-        return not bool(self.thalres.no_structure)
+        # Without a structure, Primer3 sets all values to 0
+        return not (
+            self.thalres.temp == 0.0 and
+            self.thalres.ds == 0.0 and
+            self.thalres.dh == 0.0
+        )
 
     @property
     def tm(self) -> float:
@@ -201,15 +278,14 @@ cdef class ThermoResult:
 
     @property
     def ascii_structure_lines(self):
-        ''' ASCII structure representation split into individual lines
-
-        e.g.::
+        ''' Drawing of the structure split into individual lines. The first
+        line holds the calculated values, e.g.::
 
             [
-                'SEQ\t         -    T CCT-   A   TTGCTTTGAAACAATTCACCATGCAGA',
-                'SEQ\t      TGC GATG G    GCT TGC                           ',
-                'STR\t      ACG CTAC C    CGA ACG                           ',
-                'STR\tAACCTT   T    T TTAT   G   TAGGCGAGCCACCAGCGGCATAGTAA-',
+                'Tm: 17.8\N{DEGREE SIGN}C  dG: -4487 cal/mol  ...',
+                "5' AGTTTAACAAATTATCTCGATCGGTTG 3'",
+                '                    ||||||',
+                "             3' GTTGGCTAGCTCTATTAAACAATTTGA 5'",
             ]
 
         '''
@@ -228,7 +304,7 @@ cdef class ThermoResult:
 
         '''
         if len(self.thalres.msg):
-            raise RuntimeError(self.thalres.msg)
+            raise RuntimeError(self.thalres.msg.decode('utf8', 'replace'))
         else:
             return self
 
@@ -285,7 +361,12 @@ def _conditional_get_enum_int(
 
     '''
     if isinstance(arg_value, int):
-        return arg_value
+        if arg_value in dict_obj.values():
+            return arg_value
+        raise ValueError(
+            f'{arg_value} is not a valid integer value for {arg_name}, '
+            f'must be one of {sorted(dict_obj.values())}',
+        )
     elif isinstance(arg_value, str):
         if arg_value in dict_obj:
             return dict_obj[arg_value]
@@ -306,7 +387,8 @@ cdef class _ThermoAnalysis:
 
     tm_methods_dict = {
         'breslauer': 0,
-        'santalucia': 1
+        'santalucia': 1,
+        'santalucia_2004': 2,
     }
 
     salt_correction_methods_dict = {
@@ -383,7 +465,8 @@ cdef class _ThermoAnalysis:
                 value member of the ``tm_methods_dict dict``::
                 {
                     'breslauer': 0,
-                    'santalucia': 1
+                    'santalucia': 1,
+                    'santalucia_2004': 2
                 }
             salt_correction_method: Type of salt correction method, a string
                 name key or integer value member of the
@@ -407,10 +490,12 @@ cdef class _ThermoAnalysis:
             else:
                 self.eval_mode = thal_mode.THL_FAST
         else:
+            # NOTE: THL_GENERAL prints the results, as `ntthal` does. All modes
+            # calculate the same values.
             if debug:
                 self.eval_mode = thal_mode.THL_DEBUG
             else:
-                self.eval_mode = thal_mode.THL_GENERAL
+                self.eval_mode = thal_mode.THL_FAST
 
         # self.thalargs.temponly = temp_only
         # self.thalargs.debug = debug
@@ -434,10 +519,10 @@ cdef class _ThermoAnalysis:
         self.dmso_fact = dmso_fact
         self.formamide_conc = formamide_conc
         self.annealing_temp_c = annealing_temp_c
-        load_thermo_params()
 
         self.global_settings_data = NULL
         self.sequence_args_data = NULL
+        self._parse_warning = ''
 
     def __dealloc__(self):
         '''Cleanup memory for design data structures
@@ -445,7 +530,7 @@ cdef class _ThermoAnalysis:
         '''
         if self.global_settings_data != NULL:
             # Free memory for previous global settings
-            p3_destroy_global_settings(
+            _destroy_global_settings(
                 <p3_global_settings*> self.global_settings_data
             )
             self.global_settings_data = NULL
@@ -584,7 +669,8 @@ cdef class _ThermoAnalysis:
                 in (C)
             temp_c: Simulation temperature for dG (Celsius)
             max_nn_length: Maximum length for nearest-neighbor calcs
-            tm_method: Tm calculation method (breslauer or santalucia)
+            tm_method: Tm calculation method (breslauer, santalucia or
+                santalucia_2004)
             salt_corrections_method: Salt correction method (schildkraut, owczarzy,
                 santalucia)
 
@@ -608,12 +694,68 @@ cdef class _ThermoAnalysis:
 
     # ~~~~~~~~~~~~~~ Thermodynamic calculation instance methods ~~~~~~~~~~~~~ #
 
+    cdef inline ThermoResult _run_thal(
+            _ThermoAnalysis self,
+            unsigned char *s1,
+            unsigned char *s2,
+            int alignment_type,
+            bint output_structure,
+    ):
+        '''
+        Run one thermodynamic alignment
+
+        Args:
+            s1: sequence string 1
+            s2: sequence string 2
+            alignment_type: member of `thal_alignment_type`
+            output_structure: If True, build output structure.
+
+        Returns:
+            Computed result
+
+        '''
+        cdef:
+            ThermoResult tr_obj = ThermoResult()
+            # Copied, because other threads can change `self` while the GIL is
+            # released
+            p3_thal_args_t targs = self.thalargs
+            thal_results* thalres = <thal_results*> &tr_obj.thalres
+            int emode = self.eval_mode
+
+        targs.type = alignment_type
+        targs.dimer = 0 if alignment_type == thal_alignment_type.thal_hairpin else 1
+        targs.dmso_conc = self.dmso_conc
+        targs.dmso_fact = self.dmso_fact
+        targs.formamide_conc = self.formamide_conc
+        if output_structure:
+            emode = thal_mode.THL_STRUCT
+
+        with nogil:
+            thal(
+                <const unsigned char*> s1,
+                <const unsigned char*> s2,
+                <const thal_args*> &targs,
+                <const thal_mode> emode,
+                thalres,
+            )
+        # `sec_struct` is allocated by thal() and NULL without a structure
+        try:
+            if output_structure:
+                tr_obj.ascii_structure = ''
+                if thalres.sec_struct != NULL:
+                    tr_obj.ascii_structure = _unescape_drawing(
+                        thalres.sec_struct.decode('utf8'),
+                    )
+        finally:
+            free(thalres.sec_struct)
+            thalres.sec_struct = NULL
+        return tr_obj
+
     cdef inline ThermoResult calc_heterodimer_c(
             _ThermoAnalysis self,
             unsigned char *s1,
             unsigned char *s2,
             bint output_structure,
-            char* c_ascii_structure,
     ):
         '''
         C only heterodimer computation
@@ -622,55 +764,17 @@ cdef class _ThermoAnalysis:
             s1: sequence string 1
             s2: sequence string 2
             output_structure: If True, build output structure.
-            c_ascii_structure: Optional C structure string
 
         Returns:
             Computed heterodimer result
 
         '''
-        cdef:
-            ThermoResult tr_obj = ThermoResult()
-            bint did_allocate = 0
-
-        self.thalargs.dimer = 1
-        self.thalargs.type = <thal_alignment_type> 1 # thal_alignment_any
-        if output_structure:
-            if c_ascii_structure == NULL:
-                c_ascii_structure = <char*> malloc(
-                    (
-                        (strlen(<const char*> s1) +
-                        strlen(<const char*> s2)) * 4 +
-                        24
-                    )
-                )
-                c_ascii_structure[0] = b'\0'
-                did_allocate = 1
-            tr_obj.thalres.sec_struct = c_ascii_structure
-
-        cdef:
-            thal_args* targs = <thal_args*> &self.thalargs
-            int emode = self.eval_mode
-            thal_results* thalres = <thal_results*> &tr_obj.thalres
-            int do_output = 1 if output_structure else 0
-
-        with nogil:
-            thal(
-                <const unsigned char*> s1,
-                <const unsigned char*> s2,
-                <const thal_args*> targs,
-                <const thal_mode> emode,
-                thalres,
-                do_output,
-            )
-        if output_structure:
-            try:
-                tr_obj.ascii_structure = c_ascii_structure.decode('utf8')
-            finally:
-                if did_allocate:
-                    free(c_ascii_structure)
-                    c_ascii_structure = NULL
-                tr_obj.thalres.sec_struct = NULL
-        return tr_obj
+        return self._run_thal(
+            s1,
+            s2,
+            thal_alignment_type.thal_any,
+            output_structure,
+        )
 
     cpdef ThermoResult calc_heterodimer(
             _ThermoAnalysis self,
@@ -703,7 +807,6 @@ cdef class _ThermoAnalysis:
             s1,
             s2,
             output_structure,
-            NULL,
         )
         return tr_obj
 
@@ -751,7 +854,6 @@ cdef class _ThermoAnalysis:
                 s1,
                 s2,
                 0,
-                NULL,
             ).tm
             if offtarget_tm > max_offtarget_tm:
                 max_offtarget_seq_idx = i
@@ -765,7 +867,6 @@ cdef class _ThermoAnalysis:
             _ThermoAnalysis self,
             unsigned char *s1,
             bint output_structure,
-            char* c_ascii_structure,
     ):
         '''
         C only homodimer computation
@@ -773,50 +874,17 @@ cdef class _ThermoAnalysis:
         Args:
             s1: sequence string 1
             output_structure: If True, build output structure.
-            c_ascii_structure: Optional C structure string
 
         Returns:
             Computed homodimer ``ThermoResult``
 
         '''
-        cdef:
-            ThermoResult tr_obj = ThermoResult()
-            thal_args* targs = <thal_args*> &self.thalargs
-            int emode = self.eval_mode
-            thal_results* thalres = <thal_results*> &tr_obj.thalres
-            int do_output = 1 if output_structure else 0
-            bint did_allocate = 0
-
-        self.thalargs.dimer = 1
-        self.thalargs.type = <thal_alignment_type> 1 # thal_alignment_any
-
-        if output_structure:
-            if c_ascii_structure == NULL:
-                did_allocate = 1
-                c_ascii_structure = <char *> malloc(
-                    (strlen(<const char*> s1) * 8 + 24)
-                )
-                c_ascii_structure[0] = b'\0'
-            tr_obj.thalres.sec_struct = c_ascii_structure
-
-        with nogil:
-            thal(
-                <const unsigned char*> s1,
-                <const unsigned char*> s1,
-                <const thal_args*> targs,
-                <const thal_mode> emode,
-                thalres,
-                do_output,
-            )
-        if output_structure:
-            try:
-                tr_obj.ascii_structure = c_ascii_structure.decode('utf8')
-            finally:
-                if did_allocate:
-                    free(c_ascii_structure)
-                    c_ascii_structure = NULL
-                tr_obj.thalres.sec_struct = NULL
-        return tr_obj
+        return self._run_thal(
+            s1,
+            s1,
+            thal_alignment_type.thal_any,
+            output_structure,
+        )
 
     cpdef ThermoResult calc_homodimer(
             _ThermoAnalysis self,
@@ -843,14 +911,12 @@ cdef class _ThermoAnalysis:
             <_ThermoAnalysis> self,
             s1,
             output_structure,
-            NULL,
         )
 
     cdef inline ThermoResult calc_hairpin_c(
             _ThermoAnalysis self,
             unsigned char *s1,
             bint output_structure,
-            char* c_ascii_structure,
     ):
         '''
         C only hairpin computation
@@ -858,51 +924,17 @@ cdef class _ThermoAnalysis:
         Args:
             s1: sequence string 1
             output_structure: If True, build output structure.
-            c_ascii_structure: Optional C structure string
 
         Returns:
             Computed hairpin ``ThermoResult``
 
         '''
-        cdef:
-            ThermoResult tr_obj = ThermoResult()
-            bint did_allocate = 0
-
-        self.thalargs.dimer = 0
-        self.thalargs.type = <thal_alignment_type> 4 # thal_alignment_hairpin
-        if output_structure:
-            if c_ascii_structure == NULL:
-                c_ascii_structure = <char*> malloc(
-                    (strlen(<const char*> s1) * 2 + 64)
-                )
-                c_ascii_structure[0] = b'\0'
-                did_allocate = 1
-            tr_obj.thalres.sec_struct = c_ascii_structure
-
-        cdef:
-            thal_args* targs = <thal_args*> &self.thalargs
-            int emode = self.eval_mode
-            thal_results* thalres = <thal_results*> &tr_obj.thalres
-            int do_output = 1 if output_structure else 0
-        with nogil:
-            thal(
-                <const unsigned char*> s1,
-                <const unsigned char*> s1,
-                <const thal_args*> targs,
-                <const thal_mode> emode,
-                thalres,
-                do_output,
-            )
-
-        if output_structure:
-            try:
-                tr_obj.ascii_structure = c_ascii_structure.decode('utf8')
-            finally:
-                if did_allocate:
-                    free(c_ascii_structure)
-                    c_ascii_structure = NULL
-                tr_obj.thalres.sec_struct = NULL
-        return tr_obj
+        return self._run_thal(
+            s1,
+            s1,
+            thal_alignment_type.thal_hairpin,
+            output_structure,
+        )
 
     cpdef ThermoResult calc_hairpin(
             _ThermoAnalysis self,
@@ -929,7 +961,6 @@ cdef class _ThermoAnalysis:
             <_ThermoAnalysis> self,
             s1,
             output_structure,
-            NULL,
         )
         return tr_obj
 
@@ -950,26 +981,12 @@ cdef class _ThermoAnalysis:
             Computed end stability ``ThermoResult``
 
         '''
-        cdef ThermoResult tr_obj = ThermoResult()
-
-        self.thalargs.dimer = 1
-        self.thalargs.type = <thal_alignment_type> 2 # thal_alignment_end1
-
-        cdef:
-            thal_args* targs = <thal_args*> &self.thalargs
-            int emode = self.eval_mode
-            thal_results* thalres = <thal_results*> &tr_obj.thalres
-
-        with nogil:
-            thal(
-                <const unsigned char*> s1,
-                <const unsigned char*> s2,
-                <const thal_args*> targs,
-                <const thal_mode> emode,
-                thalres,
-                0,
-            )
-        return tr_obj
+        return self._run_thal(
+            s1,
+            s2,
+            thal_alignment_type.thal_end1,
+            False,
+        )
 
     def calc_end_stability(
             _ThermoAnalysis self,
@@ -1017,7 +1034,7 @@ cdef class _ThermoAnalysis:
             floating point Tm result
         '''
         cdef:
-            thal_args* targs = <thal_args*> &self.thalargs
+            p3_thal_args_t targs = self.thalargs
             double dmso_conc = self.dmso_conc
             double dmso_fact = self.dmso_fact
             double formamide_conc = self.formamide_conc
@@ -1170,7 +1187,7 @@ cdef class _ThermoAnalysis:
 
         if self.global_settings_data != NULL:
             # Free memory for previous global settings
-            p3_destroy_global_settings(
+            _destroy_global_settings(
                 <p3_global_settings*> self.global_settings_data
             )
             self.global_settings_data = NULL
@@ -1182,10 +1199,13 @@ cdef class _ThermoAnalysis:
 
         kmer_lists_path = combined_args.get('PRIMER_MASK_KMERLIST_PATH', '')
         if kmer_lists_path:
-            local_dir = op.dirname(op.realpath(get_dunder_file()))
-            libprimer3_dir = op.join(local_dir, 'src', 'libprimer3')
+            # A relative path that does not exist here may be relative to
+            # the Primer3 source directory, as in the Primer3 test inputs
             if not op.isdir(kmer_lists_path):
-                kmer_lists_path = op.join(libprimer3_dir, kmer_lists_path)
+                kmer_lists_path = op.join(
+                    argdefaults.LIBPRIMER3_DIR,
+                    kmer_lists_path,
+                )
             if not op.isdir(kmer_lists_path):
                 raise ValueError(
                     f'PRIMER_MASK_KMERLIST_PATH: path {kmer_lists_path} '
@@ -1193,17 +1213,14 @@ cdef class _ThermoAnalysis:
                 )
 
         try:
-            pdh_wrap_set_seq_args_globals(
+            self._parse_warning = pdh_wrap_set_seq_args_globals(
                 <p3_global_settings*> self.global_settings_data,
                 <seq_args_t*> self.sequence_args_data,
                 kmer_lists_path,
                 arg_input_buffer,
             )
         except BaseException:
-            print(
-                f'Issue setting globals. bytes provided: \n\t{global_arg_bytes}'
-            )
-            p3_destroy_global_settings(
+            _destroy_global_settings(
                 <p3_global_settings*> self.global_settings_data
             )
             self.global_settings_data = NULL
@@ -1225,24 +1242,27 @@ cdef class _ThermoAnalysis:
         try:
             global_settings_data = <p3_global_settings*> self.global_settings_data
 
-            if misprime_lib is None:
-                misprime_lib = {}
+            # The settings own the libraries. A library that was read from the
+            # file in PRIMER_MISPRIMING_LIBRARY or
+            # PRIMER_INTERNAL_MISHYB_LIBRARY is replaced.
+            if misprime_lib:
+                mp_lib = pdh_create_seq_lib(
+                    misprime_lib, b'mispriming library',
+                )
+                destroy_seq_lib(global_settings_data[0].p_args.repeat_lib)
+                global_settings_data[0].p_args.repeat_lib = mp_lib
 
-            mp_lib = pdh_create_seq_lib(misprime_lib)
-
-            global_settings_data[0].p_args.repeat_lib = mp_lib
-
-            if mishyb_lib is None:
-                mishyb_lib = {}
-
-            mh_lib = pdh_create_seq_lib(mishyb_lib)
-
-            global_settings_data[0].o_args.repeat_lib = mh_lib
+            if mishyb_lib:
+                mh_lib = pdh_create_seq_lib(
+                    mishyb_lib, b'internal oligo mishyb library',
+                )
+                destroy_seq_lib(global_settings_data[0].o_args.repeat_lib)
+                global_settings_data[0].o_args.repeat_lib = mh_lib
 
         except (OSError, TypeError) as exc:
             # Caught the exception, now raise a new one from the original
             # post cleanup
-            p3_destroy_global_settings(
+            _destroy_global_settings(
                 <p3_global_settings*> self.global_settings_data
             )
             self.global_settings_data = NULL
@@ -1280,6 +1300,34 @@ cdef class _ThermoAnalysis:
         Returns:
             primer3 key value results dictionary
         '''
+        # Primer3 reads the tag from both dicts
+        loads_parameters = any(
+            isinstance(args, dict) and
+            args.get('PRIMER_THERMODYNAMIC_PARAMETERS_PATH')
+            for args in (global_args, seq_args)
+        )
+        try:
+            return self._run_design(
+                global_args=global_args,
+                seq_args=seq_args,
+                misprime_lib=misprime_lib,
+                mishyb_lib=mishyb_lib,
+            )
+        finally:
+            # The parameter tables belong to the process, so without this all
+            # later calculations would use the tables of this design. Not
+            # safe while other threads run thermodynamic calculations.
+            if loads_parameters:
+                thal_restore_default_values()
+
+    def _run_design(
+            self,
+            global_args: dict[str, Any],
+            seq_args: Optional[dict[str, Any]],
+            misprime_lib: Optional[dict[str, Any]],
+            mishyb_lib: Optional[dict[str, Any]],
+    ) -> dict[str, Any]:
+        '''Implementation of :meth:`run_design`'''
         cdef:
             p3retval* retval = NULL
 
@@ -1304,9 +1352,10 @@ cdef class _ThermoAnalysis:
                 <p3_global_settings*> self.global_settings_data,
                 <seq_args_t*> self.sequence_args_data,
                 retval,
+                self._parse_warning,
             )
         finally:
-            destroy_secundary_structures(
+            destroy_secondary_structures(
                 <p3_global_settings*> self.global_settings_data,
                 retval,
             )
@@ -1316,69 +1365,63 @@ cdef class _ThermoAnalysis:
         return results_dict
 
 
-cdef int pr_default_position_penalties(const p3_global_settings* pa):
-    if (
-        (pa[0].inside_penalty == PR_DEFAULT_INSIDE_PENALTY) and
-        (pa[0].outside_penalty == PR_DEFAULT_OUTSIDE_PENALTY)
-    ):
-        return 1
-    return 0
+cdef str _take_message(pr_append_str *message):
+    '''Return the text of ``message`` and free it'''
+    cdef str text = ''
+    if message[0].data != NULL:
+        text = message[0].data.decode('utf8')
+    destroy_pr_append_str_data(message)
+    return text
 
 
-cdef inline int pdh_wrap_set_seq_args_globals(
+cdef str pdh_wrap_set_seq_args_globals(
         p3_global_settings* global_settings_data,
         seq_args_t* sequence_args_data,
-        object kmer_lists_path,
-        char* in_buffer,
-) except -1:
+        object kmer_lists_dir,
+        const char* in_buffer,
+):
     '''
-    Creates a new p3_global_settings struct and initializes it with
-    defaults using p3_create_global_settings() from libprimer3.c.
-    Parses the user-provided settings from p3_settings_dict and
-    overwrites the defaults (note that minimal error checking is
-    performed in this function). If there is an error during the process
-    (e.g., a param is not of the correct type), the python error string will
-    be set and the function will return NULL.
+    Parses the Boulder-IO record in ``in_buffer`` into the global settings and
+    the sequence arguments, and loads the k-mer lists if the template is masked.
 
     Args:
         global_settings_data: pointer to p3_global_settings data structure
-        seq_args: pointer to seq_args data structure
-        kmer_lists_path: string path to kmer list directory
-        in_buffer: string buffer that is the seq_ar
+        sequence_args_data: pointer to seq_args data structure
+        kmer_lists_dir: string path to kmer list directory
+        in_buffer: Boulder-IO record
+
+    Returns:
+        Warnings from parsing, or an empty string
 
     Raises:
         ValueError: Error parsing the data
+        MemoryError: Primer3 ran out of memory
 
     '''
     cdef:
-        # Setup the input data structures handlers
         int strict_tags = 0
-        int io_version = 4
         int echo_output = 0
-        char*  kmer_lists_path_c = NULL
+        const char* next_record = in_buffer
 
         read_boulder_record_results read_boulder_record_res
-        pr_append_str p3_settings_path
-        pr_append_str output_path
-        pr_append_str error_path
         pr_append_str fatal_parse_err
         pr_append_str nonfatal_parse_err
         pr_append_str warnings
 
-    read_boulder_record_res.explain_flag = 0
+    global kmer_lists_path
+    cdef int found
+
+    # The defaults of primer3_core
+    read_boulder_record_res.explain_flag = 1
     read_boulder_record_res.file_flag = 0
 
     init_pr_append_str(&fatal_parse_err)
     init_pr_append_str(&nonfatal_parse_err)
     init_pr_append_str(&warnings)
-    init_pr_append_str(&p3_settings_path)
-    init_pr_append_str(&output_path)
-    init_pr_append_str(&error_path)
 
-    read_boulder_record(
-        NULL,
+    found = read_boulder_record_from_string(
+        &next_record,
         &strict_tags,
-        &io_version,
         echo_output,
         p3_file_type.all_parameters,
         global_settings_data,
@@ -1387,73 +1430,66 @@ cdef inline int pdh_wrap_set_seq_args_globals(
         &nonfatal_parse_err,
         &warnings,
         &read_boulder_record_res,
-        in_buffer
     )
 
-    # NOTE: Masking with PRIMER_MASK_KMERLIST_PATH is parsed in a non standard
-    # way in primer3_boulder_main.c therefore we need to do validation twice
-    # here and in argdefaults.py
-    IF UNAME_SYSNAME != 'Windows':
-        if global_settings_data[0].mask_template:
-            global_settings_data[0].lowercase_masking = \
-                global_settings_data[0].mask_template
+    try:
+        # The path is read from the arguments in Python; the library keeps a
+        # copy for later records, which are not used here
+        if kmer_lists_path != NULL:
+            free(kmer_lists_path)
+            kmer_lists_path = NULL
+        if found == P3_READ_OUT_OF_MEMORY:
+            raise MemoryError('Primer3 ran out of memory reading the arguments')
 
-        # Check that we found the kmer lists in case masking flag was set to 1.
-        if (
-            (global_settings_data[0].mask_template == 1) and
-            (kmer_lists_path == '')
-        ):
-            raise ValueError(
-                'masking template chosen, but path to '
-                'PRIMER_MASK_KMERLIST_PATH not specified'
-            )
+        # 2 evaluates all oligos, see the Primer3 manual
+        p3_set_gs_primer_explain_flag(
+            global_settings_data,
+            read_boulder_record_res.explain_flag,
+        )
 
-        # Set up some masking parameters
-        if global_settings_data[0].mask_template == 1:
-            global_settings_data[0].mp.window_size = _DEFAULT_WORD_LEN_2
-
-            if global_settings_data[0].pick_right_primer == 0:
-                global_settings_data[0].mp.mdir = masking_direction.fwd
-            elif global_settings_data[0].pick_left_primer == 0:
-                global_settings_data[0].mp.mdir = masking_direction.rev
-            # Check if masking parameters (k-mer list usage) have changed
+        # NOTE: This repeats the masking setup of primer3_boulder_main.c,
+        # which is not part of the library. The masking direction is set by
+        # the library.
+        missing_kmer_lists = (
+            global_settings_data[0].mask_template == 1 and
+            not kmer_lists_dir
+        )
+        if global_settings_data[0].mask_template == 1 and kmer_lists_dir:
+            global_settings_data[0].mp.window_size = DEFAULT_WORD_LEN_2
             if global_settings_data[0].masking_parameters_changed == 1:
                 delete_formula_parameters(
                     global_settings_data[0].mp.fp,
                     global_settings_data[0].mp.nlists,
                 )
-                if isinstance(kmer_lists_path, str):
-                    kmer_lists_path_b = kmer_lists_path.encode('utf8')
-                else:
-                    kmer_lists_path_b = kmer_lists_path
-                kmer_lists_path_c = kmer_lists_path_b
-                global_settings_data[0].mp.fp = \
+                kmer_lists_dir_b = _bytes(kmer_lists_dir)
+                global_settings_data[0].mp.fp = (
                     create_default_formula_parameters(
                         global_settings_data[0].mp.list_prefix,
-                        kmer_lists_path_c,
+                        kmer_lists_dir_b,
                         &fatal_parse_err,
                     )
+                )
                 global_settings_data[0].masking_parameters_changed = 0
-
-    if (
-        (global_settings_data[0].primer_task == task.generic_p3) and
-        (global_settings_data[0].pick_internal_oligo == 1)
-    ):
-        if not global_settings_data[0].pick_internal_oligo:
-            raise ValueError(
-                'global_settings_data[0].pick_internal_oligo must be set'
-            )
-
-    if nonfatal_parse_err.data != NULL:
-        err_msg_b = <bytes> nonfatal_parse_err.data
-        raise ValueError(err_msg_b.decode('utf8'))
-    if fatal_parse_err.data != NULL:
-        err_msg_b = <bytes> fatal_parse_err.data
-        raise ValueError(err_msg_b.decode('utf8'))
-    return 0
+    finally:
+        warning = _take_message(&warnings)
+        nonfatal_error = _take_message(&nonfatal_parse_err)
+        fatal_error = _take_message(&fatal_parse_err)
+    if nonfatal_error or fatal_error:
+        raise ValueError(
+            '; '.join(filter(None, (nonfatal_error, fatal_error))),
+        )
+    if missing_kmer_lists:
+        raise ValueError(
+            'masking template chosen, but path to '
+            'PRIMER_MASK_KMERLIST_PATH not specified'
+        )
+    return warning
 
 
-cdef inline seq_lib* pdh_create_seq_lib(object seq_dict) except NULL:
+cdef inline seq_lib* pdh_create_seq_lib(
+        object seq_dict,
+        const char* errfrag,
+) except NULL:
     '''
     Generates a library of sequences for mispriming checks.
     Input is a Python dictionary with <seq name: sequence> key value
@@ -1461,6 +1497,7 @@ cdef inline seq_lib* pdh_create_seq_lib(object seq_dict) except NULL:
 
     Args:
         seq_dict: Sequence disctionary in the format <seq name: sequence>
+        errfrag: name of the library in warnings
 
     Returns:
         pointer to a generated seq_lib
@@ -1476,7 +1513,7 @@ cdef inline seq_lib* pdh_create_seq_lib(object seq_dict) except NULL:
         seq_lib* sl = NULL
         char* seq_name_c = NULL
         char* seq_c = NULL
-        char* errfrag = NULL
+        int status = 0
 
     sl = create_empty_seq_lib()
     if sl == NULL:
@@ -1505,820 +1542,139 @@ cdef inline seq_lib* pdh_create_seq_lib(object seq_dict) except NULL:
                 'Cannot add seq with non-Unicode/Bytes type to seq_lib',
             )
 
-        if add_seq_to_seq_lib(sl, seq_c, seq_name_c, errfrag) == 1:
-            # NOTE: ``errfrag`` is a const input prefix to add_seq_to_seq_lib,
-            # not an output; it stays NULL here. Do not read it back as a
-            # bytes object (that dereferences NULL and crashes). Build the
-            # message from the Python-side name/value instead.
+        status = add_seq_to_seq_lib(sl, seq_c, seq_name_c, errfrag)
+        if status != 0:
+            reason = 'out of memory'
+            if status > 0:
+                reason = (<bytes> sl.error.data).decode('utf8')
             destroy_seq_lib(sl)
             raise OSError(
                 f'Could not add sequence {seq_name_str!r} to the seq_lib: '
-                'the sequence is empty or its name encodes an illegal weight'
+                f'{reason}'
             )
-    reverse_complement_seq_lib(sl)
+    if reverse_complement_seq_lib(sl) != 0:
+        destroy_seq_lib(sl)
+        raise OSError('Could not allocate memory for seq_lib')
 
     return sl
 
 
-cdef inline object pdh_design_output_to_dict(
+cdef int _collect_output(
+        void* ctx,
+        const char* tag,
+        const p3_output_value* value,
+) noexcept:
+    '''
+    `p3_output_fn` callback: adds one output tag to the dictionary in the list
+    ``ctx``. An exception cannot pass through the C code, so it is appended to
+    the list and the output stopped.
+
+    Args:
+        ctx: list of the output dictionary and the exceptions
+        tag: output tag
+        value: typed value of the tag
+
+    Returns:
+        0 to continue the output, 1 to stop it
+
+    '''
+    collector = <list> ctx
+    try:
+        if value.type == p3_output_value_type.p3_value_string:
+            py_value = value.string.decode('utf8')
+        elif value.type == p3_output_value_type.p3_value_int:
+            py_value = value.integer[0]
+        elif value.type == p3_output_value_type.p3_value_int_pair:
+            py_value = [value.integer[0], value.integer[1]]
+        elif value.type == p3_output_value_type.p3_value_double:
+            py_value = value.number
+        elif value.type == p3_output_value_type.p3_value_double_string:
+            py_value = (value.number, value.string.decode('utf8'))
+        else:
+            raise ValueError(f'Unknown type of output value: {value.type}')
+        collector[0][tag.decode('utf8')] = py_value
+    except BaseException as exc:
+        collector.append(exc)
+        return 1
+    return 0
+
+
+# Splits for example PRIMER_LEFT_0_TM into LEFT, 0 and TM. The tag with the
+# position, PRIMER_LEFT_0, has no last part.
+_OLIGO_TAG_RE = re.compile(
+    r'PRIMER_(PAIR|LEFT|RIGHT|INTERNAL)_([0-9]+)(?:_(.+))?',
+)
+
+
+def _add_oligo_lists(output_dict: dict[str, Any]) -> None:
+    '''
+    Adds the lists ``PRIMER_PAIR``, ``PRIMER_LEFT``, ``PRIMER_RIGHT`` and
+    ``PRIMER_INTERNAL``, which hold one dictionary per returned pair or oligo,
+    to ``output_dict``
+
+    Args:
+        output_dict: design output keyed by the Primer3 output tags
+
+    '''
+    lists = {
+        kind: [{} for _ in range(output_dict[f'PRIMER_{kind}_NUM_RETURNED'])]
+        for kind in ('PAIR', 'LEFT', 'RIGHT', 'INTERNAL')
+    }
+    for tag, value in output_dict.items():
+        match = _OLIGO_TAG_RE.fullmatch(tag)
+        if match:
+            kind, idx, name = match.groups()
+            lists[kind][int(idx)][name or 'COORDS'] = value
+    for kind, oligos in lists.items():
+        output_dict[f'PRIMER_{kind}'] = oligos
+
+
+cdef object pdh_design_output_to_dict(
         const p3_global_settings* global_settings_data,
         const seq_args_t* sequence_args_data,
         const p3retval *retval,
+        str parse_warning,
 ):
     '''
     Args:
         global_settings_data: primer3 p3_global_settings data pointer
         sequence_args_data: primer3 design seq_args_t data pointer
         retval: primer3 design return value pointer
+        parse_warning: warnings from parsing the arguments
 
     Returns:
         converted Python dictionary of design output created from the ``retval``
         data
 
     Raises:
-        OSError: memory issue
+        OSError: memory issue, or an error reported by Primer3
 
     '''
-    cdef:
-        # The pointers to warning tag
-        char* warning = NULL
-
-        # A place to put a string containing all error messages
-        pr_append_str* combined_retval_err = NULL
-
-        # Pointers for the primer set just printing
-        primer_rec* fwd = NULL
-        primer_rec* rev = NULL
-        primer_rec* intl = NULL
-
-        # Variables only used for Primer Lists
-        int num_fwd, num_rev, num_int, num_pair
-        int num_print = 0
-        int print_fwd = 0
-        int print_rev = 0
-        int print_int = 0
-
-        # Switches for printing this primer
-        int go_fwd = 0
-        int go_rev = 0
-        int go_int = 0
-
-        double temp_double = 0
-
-        # The number of loop cycles
-        int loop_max
-
-        # That links to the included region
-        int i
-        int incl_s = sequence_args_data[0].incl_s
-
-        int product_size = 0
-
-        # This deals with the renaming of the internal oligo
-        new_oligo_name = "INTERNAL"
-        int_oligo = new_oligo_name
-
+    cdef int status
     output_dict: dict[str, Any] = {}
+    collector = [output_dict]
 
-    # Check if there are warnings and print them
-    warning = p3_get_rv_and_gs_warnings(retval, global_settings_data)
-    if warning != NULL:
-        warning_b = <bytes> warning
-        output_dict["PRIMER_WARNING"] = warning_b.decode('utf8')
-        free(warning)
-        warning = NULL
+    status = p3_output_record(
+        global_settings_data,
+        sequence_args_data,
+        retval,
+        global_settings_data[0].explain_flag,
+        _collect_output,
+        <void*> collector,
+    )
+    if len(collector) > 1:
+        raise collector[1]
+    if status != 0:
+        raise OSError('Primer3 ran out of memory.')
+    if 'PRIMER_ERROR' in output_dict:
+        raise OSError(output_dict['PRIMER_ERROR'])
 
-    combined_retval_err = create_pr_append_str()
-    if combined_retval_err == NULL:
-        raise OSError("Primer3 ran out of memory.")
-
-    try:
-        if pr_append_new_chunk_external(
-            combined_retval_err,
-            retval[0].glob_err.data,
-        ):
-            raise OSError("Primer3 ran out of memory.")
-
-        # NOTE: These are non fatal errors
-        if pr_append_new_chunk_external(
-            combined_retval_err,
-            retval[0].per_sequence_err.data,
-        ):
-            raise OSError("Primer3 ran out of memory.")
-
-        # Check if there are errors, print and return
-        if not pr_is_empty(combined_retval_err):
-            err_msg_b = <bytes> pr_append_str_chars(combined_retval_err)
-            raise OSError(err_msg_b.decode('utf8'))
-
-    finally:
-        destroy_pr_append_str(combined_retval_err)
-        combined_retval_err = NULL
-
-    # Get how many primers are in the array
-    num_fwd = retval[0].fwd.num_elem
-    num_rev = retval[0].rev.num_elem
-    num_int = retval[0].intl.num_elem
-    num_pair = retval[0].best_pairs.num_pairs
-
-    # Prints out selection statistics about the primers
-    if (
-        (global_settings_data[0].pick_left_primer == 1) and
-        not (
-            global_settings_data[0].pick_anyway and
-            sequence_args_data[0].left_input
+    if parse_warning:
+        # As in primer3_core, the warnings from parsing come first
+        output_dict['PRIMER_WARNING'] = '; '.join(
+            filter(None, [parse_warning, output_dict.get('PRIMER_WARNING')]),
         )
-    ):
-        explain_str_b = <bytes> p3_get_oligo_array_explain_string(
-            p3_get_rv_fwd(retval),
-        )
-        output_dict['PRIMER_LEFT_EXPLAIN'] = explain_str_b.decode('utf8')
-
-    if (
-        (global_settings_data[0].pick_right_primer == 1) and
-        not (
-            global_settings_data[0].pick_anyway and
-            sequence_args_data[0].right_input
-        )
-    ):
-        explain_str_b = <bytes> p3_get_oligo_array_explain_string(
-            p3_get_rv_rev(retval),
-        )
-        output_dict['PRIMER_RIGHT_EXPLAIN'] = explain_str_b.decode('utf8')
-
-    if (
-        (global_settings_data[0].pick_internal_oligo == 1) and
-        not (
-            global_settings_data[0].pick_anyway and
-            sequence_args_data[0].internal_input
-        )
-    ):
-        explain_str_b = <bytes> p3_get_oligo_array_explain_string(
-            p3_get_rv_intl(retval),
-        )
-        output_dict['PRIMER_INTERNAL_EXPLAIN'] = explain_str_b.decode('utf8')
-
-    if (
-        (global_settings_data[0].pick_right_primer == 1) and
-        (global_settings_data[0].pick_left_primer == 1)
-    ):
-        explain_str_b = <bytes> p3_get_pair_array_explain_string(
-            p3_get_rv_best_pairs(retval),
-        )
-        output_dict['PRIMER_PAIR_EXPLAIN'] = explain_str_b.decode('utf8')
-
-    # Print out the stop codon if a reading frame was specified
-    if not PR_START_CODON_POS_IS_NULL(sequence_args_data):
-        stop_codon_pos = retval[0].stop_codon_pos
-        output_dict['PRIMER_STOP_CODON_POSITION'] = stop_codon_pos
-
-    # How often has the loop to be done?
-    if retval[0].output_type == p3_output_type.primer_list:
-        # For Primer Lists: Figure out how many primers are in
-        # the array that can be printed. If more than needed,
-        #  set it to the number requested.
-        #  Get how may primers should be printed
-        num_print = global_settings_data[0].num_return
-        # Set how many primers will be printed
-        print_fwd = num_print if (num_print < num_fwd) else num_fwd
-        print_rev = num_print if (num_print < num_rev) else  num_rev
-        print_int = num_print if (num_print < num_int) else num_int
-        # Get which list has to print most primers
-        loop_max = 0
-        if loop_max < print_fwd:
-            loop_max = print_fwd
-        if loop_max < print_rev:
-            loop_max = print_rev
-        if loop_max < print_int:
-            loop_max = print_int
-
-        # Now the vars are there how often we have to go
-        # through the loop and how many of each primer can
-        #  be printed
-        num_pair = 0
-    else:
-        loop_max = num_pair
-        # Set how many primers will be printed
-        print_fwd = num_pair
-        print_rev = num_pair
-        if num_int != 0:
-            print_int = num_pair
-
-    # Save the number of each type of oligo that was found
-    output_dict['PRIMER_LEFT_NUM_RETURNED'] = print_fwd
-    output_dict['PRIMER_RIGHT_NUM_RETURNED'] = print_rev
-
-    output_dict[f'PRIMER_{int_oligo}_NUM_RETURNED'] = print_int
-    output_dict['PRIMER_PAIR_NUM_RETURNED'] = num_pair
-
-    output_dict['PRIMER_PAIR'] = [None] * num_pair
-    output_dict['PRIMER_LEFT'] = [None] * print_fwd
-    output_dict['PRIMER_RIGHT'] = [None] * print_rev
-    output_dict[f'PRIMER_{int_oligo}'] = [None] * print_int
-
-    # Start of the loop printing all pairs or primers or oligos
-    for i in range(loop_max):
-        # What needs to be printed the conditions for primer lists
-        if retval[0].output_type == p3_output_type.primer_list:
-            # Attach the selected primers to the pointers
-            fwd = &(retval[0].fwd.oligo[i])
-            rev = &(retval[0].rev.oligo[i])
-            intl = &(retval[0].intl.oligo[i])
-
-            # Do fwd oligos have to be printed?
-            if (global_settings_data[0].pick_left_primer) and (i < print_fwd):
-                go_fwd = 1
-            else:
-                go_fwd = 0
-
-            # Do rev oligos have to be printed?
-            if (global_settings_data[0].pick_right_primer) and (i < print_rev):
-                go_rev = 1
-            else:
-                go_rev = 0
-
-            # Do int oligos have to be printed?
-            if (global_settings_data[0].pick_internal_oligo) and (i < print_int):
-                go_int = 1
-            else:
-                go_int = 0
-
-        else:
-            # We will print primer pairs or pairs plus internal oligos
-            #  Get pointers to the primer_rec's that we will print
-            # Pairs must have fwd and rev primers
-            fwd  = retval[0].best_pairs.pairs[i].left
-            rev  = retval[0].best_pairs.pairs[i].right
-            intl = retval[0].best_pairs.pairs[i].intl
-            go_fwd = 1
-            go_rev = 1
-            # Do hyb oligos have to be printed?
-            if (global_settings_data[0].pick_internal_oligo == 1):
-                go_int = 1
-            else:
-                go_int = 0
-
-        # Print out the Pair Penalties
-        primer_pair_i = {}
-        primer_left_i = {}
-        primer_right_i = {}
-        primer_internal_i = {}
-
-        if retval[0].output_type == p3_output_type.primer_pairs:
-            temp_double = retval[0].best_pairs.pairs[i].pair_quality
-            output_dict[f'PRIMER_PAIR_{i}_PENALTY'] = temp_double
-            primer_pair_i['PENALTY'] = temp_double
-        # Print single primer penalty
-        if go_fwd == 1:
-            temp_double = fwd[0].quality
-            output_dict[f'PRIMER_LEFT_{i}_PENALTY'] = temp_double
-            primer_left_i['PENALTY'] = temp_double
-        if go_rev == 1:
-            temp_double = rev[0].quality
-            output_dict[f'PRIMER_RIGHT_{i}_PENALTY'] = temp_double
-            primer_right_i['PENALTY'] = temp_double
-        if go_int == 1:
-            temp_double = intl[0].quality
-            output_dict[f'PRIMER_{int_oligo}_{i}_PENALTY'] = temp_double
-            primer_internal_i['PENALTY'] = temp_double
-
-        # Print the oligo_problems
-        if (go_fwd == 1) and p3_ol_has_any_problem(fwd):
-            problem_b = <bytes> p3_get_ol_problem_string(fwd)
-            output_dict[f'PRIMER_LEFT_{i}_PROBLEMS'] = problem_b
-            primer_left_i['PROBLEMS'] = problem_b
-
-        if (go_rev == 1) and p3_ol_has_any_problem(rev):
-            problem_b = <bytes> p3_get_ol_problem_string(rev)
-            output_dict[f'PRIMER_RIGHT_{i}_PROBLEMS'] = problem_b
-            primer_right_i['PROBLEMS'] = problem_b
-
-        if (go_int == 1) and p3_ol_has_any_problem(intl):
-            problem_b = <bytes> p3_get_ol_problem_string(intl)
-            output_dict[f'PRIMER_{int_oligo}_{i}_PROBLEMS'] = problem_b
-            primer_internal_i['PROBLEMS'] = problem_b
-
-        # Print primer sequences.
-        if go_fwd == 1:
-            sqtemp_b = <bytes> pr_oligo_overhang_sequence(
-                sequence_args_data,
-                fwd,
-            )
-            sqtemp_str = sqtemp_b.decode('utf8')
-            output_dict[f'PRIMER_LEFT_{i}_SEQUENCE'] = sqtemp_str
-            primer_left_i['SEQUENCE'] = sqtemp_str
-
-        if go_rev == 1:
-            sqtemp_b = <bytes> pr_oligo_rev_c_overhang_sequence(
-                sequence_args_data,
-                rev,
-            )
-            sqtemp_str = sqtemp_b.decode('utf8')
-            output_dict[f'PRIMER_RIGHT_{i}_SEQUENCE'] = sqtemp_str
-            primer_right_i['SEQUENCE'] = sqtemp_str
-
-        if go_int == 1:
-            sqtemp_b = <bytes> pr_oligo_sequence(sequence_args_data, intl)
-            sqtemp_str = sqtemp_b.decode('utf8')
-            output_dict[f'PRIMER_{int_oligo}_{i}_SEQUENCE'] = sqtemp_str
-            primer_internal_i['SEQUENCE'] = sqtemp_str
-
-        # Print primer start and length
-        if go_fwd == 1:
-            coord_list = [
-                fwd[0].start + incl_s + global_settings_data[0].first_base_index,
-                fwd[0].length,
-            ]
-            output_dict[f'PRIMER_LEFT_{i}'] = coord_list
-            primer_left_i['COORDS'] = coord_list
-
-        if go_rev == 1:
-            coord_list = [
-                rev[0].start + incl_s + global_settings_data[0].first_base_index,
-                rev[0].length,
-            ]
-            output_dict[f'PRIMER_RIGHT_{i}'] = coord_list
-            primer_right_i['COORDS'] = coord_list
-
-        if go_int == 1:
-            coord_list = [
-                (
-                    intl[0].start +
-                    incl_s +
-                    global_settings_data[0].first_base_index
-                ),
-                intl[0].length,
-            ]
-            output_dict[f'PRIMER_{int_oligo}_{i}'] = coord_list
-            primer_internal_i['COORDS'] = coord_list
-
-        # Print primer Tm
-        if go_fwd == 1:
-            output_dict[f'PRIMER_LEFT_{i}_TM'] = fwd[0].temp
-            primer_left_i['TM'] = fwd[0].temp
-        if go_rev == 1:
-            output_dict[f'PRIMER_RIGHT_{i}_TM'] = rev[0].temp
-            primer_right_i['TM'] = rev[0].temp
-        if go_int == 1:
-            output_dict[f'PRIMER_{int_oligo}_{i}_TM'] = intl[0].temp
-            primer_internal_i['TM'] = intl[0].temp
-
-        # Print fraction bound at melting temperature
-        if (
-            (global_settings_data[0].annealing_temp > 0.0) and
-            (global_settings_data[0].salt_corrections != 2)
-        ):
-            if (go_fwd == 1) and (fwd[0].bound > 0.0):
-                output_dict[f'PRIMER_LEFT_{i}_BOUND'] = fwd[0].bound
-                primer_left_i['BOUND'] = fwd[0].bound
-            if (go_rev == 1) and (rev[0].bound > 0.0):
-                output_dict[f'PRIMER_RIGHT_{i}_BOUND'] = rev[0].bound
-                primer_right_i['BOUND'] = rev[0].bound
-            if (go_int == 1) and (intl[0].bound > 0.0):
-                output_dict[f'PRIMER_{int_oligo}_{i}_BOUND'] = intl[0].bound
-                primer_internal_i['BOUND'] = intl[0].bound
-
-        # Print primer GC content
-        if go_fwd == 1:
-            output_dict[f'PRIMER_LEFT_{i}_GC_PERCENT'] = fwd[0].gc_content
-            primer_left_i['GC_PERCENT'] = fwd[0].gc_content
-        if go_rev == 1:
-            output_dict[f'PRIMER_RIGHT_{i}_GC_PERCENT'] = rev[0].gc_content
-            primer_right_i['GC_PERCENT'] = rev[0].gc_content
-        if go_int == 1:
-            output_dict[f'PRIMER_{int_oligo}_{i}_GC_PERCENT'] = intl[0].gc_content
-            primer_internal_i['GC_PERCENT'] = intl[0].gc_content
-        # Print primer self_any
-        if (
-            (go_fwd == 1) and
-            (global_settings_data[0].thermodynamic_oligo_alignment == 0)
-        ):
-            output_dict[f'PRIMER_LEFT_{i}_SELF_ANY'] = fwd[0].self_any
-            primer_left_i['SELF_ANY'] = fwd[0].self_any
-        if (
-            (go_rev == 1) and
-            (global_settings_data[0].thermodynamic_oligo_alignment == 0)
-        ):
-            output_dict[f'PRIMER_RIGHT_{i}_SELF_ANY'] = rev[0].self_any
-            primer_right_i['SELF_ANY'] = rev[0].self_any
-        if (
-            (go_int == 1) and
-            (global_settings_data[0].thermodynamic_oligo_alignment == 0)
-        ):
-            output_dict[f'PRIMER_{int_oligo}_{i}_SELF_ANY'] = intl[0].self_any
-            primer_internal_i['SELF_ANY'] = intl[0].self_any
-
-        # Print primer self_any thermodynamical approach
-        if (
-            (go_fwd == 1) and
-            (global_settings_data[0].thermodynamic_oligo_alignment == 1)
-        ):
-            output_dict[f'PRIMER_LEFT_{i}_SELF_ANY_TH'] = fwd[0].self_any
-            primer_left_i['SELF_ANY_TH'] = fwd[0].self_any
-        if (
-            (go_rev == 1) and
-            (global_settings_data[0].thermodynamic_oligo_alignment == 1)
-        ):
-            output_dict[f'PRIMER_RIGHT_{i}_SELF_ANY_TH'] = rev[0].self_any
-            primer_right_i['SELF_ANY_TH'] = rev[0].self_any
-        if (
-            (go_int == 1) and
-            (global_settings_data[0].thermodynamic_oligo_alignment == 1)
-        ):
-            output_dict[f'PRIMER_{int_oligo}_{i}_SELF_ANY_TH'] = intl[0].self_any
-            primer_internal_i['SELF_ANY_TH'] = intl[0].self_any
-
-        # Print primer secondary structures*/
-        if (
-            (go_fwd == 1) and
-            (global_settings_data[0].show_secondary_structure_alignment == 1) and
-            (fwd[0].self_any_struct != NULL)
-        ):
-            sqtemp_b = <bytes> fwd[0].self_any_struct
-            sqtemp_str = sqtemp_b.decode('utf8')
-            output_dict[f'PRIMER_LEFT_{i}_SELF_ANY_STUCT'] = sqtemp_str
-            primer_left_i['SELF_ANY_STUCT'] = sqtemp_str
-        if (
-            (go_rev == 1) and
-            (global_settings_data[0].show_secondary_structure_alignment == 1) and
-            (rev[0].self_any_struct != NULL)
-        ):
-            sqtemp_b = <bytes> rev[0].self_any_struct
-            sqtemp_str = sqtemp_b.decode('utf8')
-            output_dict[f'PRIMER_RIGHT_{i}_SELF_ANY_STUCT'] = sqtemp_str
-            primer_right_i['SELF_ANY_STUCT'] = sqtemp_str
-        if (
-            (go_int == 1) and
-            (global_settings_data[0].show_secondary_structure_alignment == 1) and
-            (intl[0].self_any_struct != NULL)
-        ):
-            sqtemp_b = <bytes> intl[0].self_any_struct
-            sqtemp_str = sqtemp_b.decode('utf8')
-            output_dict[f'PRIMER_{int_oligo}_{i}_SELF_ANY_STUCT'] = sqtemp_str
-            primer_internal_i['SELF_ANY_STUCT'] = sqtemp_str
-
-        # Print primer self_end
-        if (go_fwd == 1) and (global_settings_data[0].thermodynamic_oligo_alignment == 0):
-            output_dict[f'PRIMER_LEFT_{i}_SELF_END'] = fwd[0].self_end
-
-        if (go_rev == 1) and (global_settings_data[0].thermodynamic_oligo_alignment == 0):
-            output_dict[f'PRIMER_RIGHT_{i}_SELF_END'] = rev[0].self_end
-
-        if (go_int == 1) and (global_settings_data[0].thermodynamic_oligo_alignment == 0):
-            output_dict[f'PRIMER_{int_oligo}_{i}_SELF_END'] = intl[0].self_end
-
-        # Print primer self_end thermodynamical approach
-        if (go_fwd == 1) and (global_settings_data[0].thermodynamic_oligo_alignment == 1):
-            output_dict[f'PRIMER_LEFT_{i}_SELF_END_TH'] = fwd[0].self_end
-            primer_left_i['SELF_END_TH'] = fwd[0].self_end
-        if (go_rev == 1) and (global_settings_data[0].thermodynamic_oligo_alignment == 1):
-            output_dict[f'PRIMER_RIGHT_{i}_SELF_END_TH'] = rev[0].self_end
-            primer_right_i['SELF_END_TH'] = rev[0].self_end
-        if (go_int == 1) and ((global_settings_data[0].thermodynamic_oligo_alignment == 1)):
-            output_dict[f'PRIMER_{int_oligo}_{i}_SELF_END_TH'] = intl[0].self_end
-            primer_internal_i['SELF_END_TH'] = intl[0].self_end
-
-        # Print primer secondary structures*/
-        if (
-            (go_fwd == 1) and
-            (global_settings_data[0].show_secondary_structure_alignment == 1) and
-            (fwd[0].self_end_struct != NULL)
-        ):
-            sqtemp_b = <bytes> fwd[0].self_end_struct
-            sqtemp_str = sqtemp_b.decode('utf8')
-            output_dict[f'PRIMER_LEFT_{i}_SELF_END_STUCT'] = sqtemp_str
-            primer_left_i['SELF_END_STUCT'] = sqtemp_str
-        if (
-            (go_rev == 1) and
-            (global_settings_data[0].show_secondary_structure_alignment == 1) and
-            (rev[0].self_end_struct != NULL)
-        ):
-            sqtemp_b = <bytes> rev[0].self_end_struct
-            sqtemp_str = sqtemp_b.decode('utf8')
-            output_dict[f'PRIMER_RIGHT_{i}_SELF_END_STUCT'] = sqtemp_str
-            primer_right_i['SELF_END_STUCT'] = sqtemp_str
-        if (
-            (go_int == 1) and
-            (global_settings_data[0].show_secondary_structure_alignment == 1) and
-            (intl[0].self_end_struct != NULL)
-        ):
-            sqtemp_b = <bytes> intl[0].self_end_struct
-            sqtemp_str = sqtemp_b.decode('utf8')
-            output_dict[f'PRIMER_{int_oligo}_{i}_SELF_END_STUCT'] = sqtemp_str
-            primer_internal_i['SELF_END_STUCT'] = sqtemp_str
-
-        # Print primer hairpin
-        if (
-            (go_fwd == 1) and
-            (global_settings_data[0].thermodynamic_oligo_alignment == 1)
-        ):
-            output_dict[f'PRIMER_LEFT_{i}_HAIRPIN_TH'] = fwd[0].hairpin_th
-            primer_left_i['HAIRPIN_TH'] = fwd[0].hairpin_th
-        if (
-            (go_rev == 1) and
-            (global_settings_data[0].thermodynamic_oligo_alignment == 1)
-        ):
-            output_dict[f'PRIMER_RIGHT_{i}_HAIRPIN_TH'] = rev[0].hairpin_th
-            primer_right_i['HAIRPIN_TH'] = rev[0].hairpin_th
-        if (
-            (go_int == 1) and
-            (global_settings_data[0].thermodynamic_oligo_alignment == 1)
-        ):
-            output_dict[f'PRIMER_{int_oligo}_{i}_HAIRPIN_TH'] = intl[0].hairpin_th
-            primer_internal_i['HAIRPIN_TH'] = intl[0].hairpin_th
-        # Print primer secondary structures*/
-        if (
-            (go_fwd == 1) and
-            (global_settings_data[0].show_secondary_structure_alignment == 1) and
-            (fwd[0].hairpin_struct != NULL)
-        ):
-            sqtemp_b = <bytes> fwd[0].hairpin_struct
-            sqtemp_str = sqtemp_b.decode('utf8')
-            output_dict[f'PRIMER_LEFT_{i}_HAIRPIN_STUCT'] = sqtemp_str
-            primer_left_i['HAIRPIN_STUCT'] = fwd[0].hairpin_th
-        if (
-            (go_rev == 1) and
-            (global_settings_data[0].show_secondary_structure_alignment == 1) and
-            (rev[0].hairpin_struct != NULL)
-        ):
-            sqtemp_b = <bytes> rev[0].hairpin_struct
-            sqtemp_str = sqtemp_b.decode('utf8')
-            output_dict[f'PRIMER_RIGHT_{i}_HAIRPIN_STUCT'] = sqtemp_str
-            primer_right_i['HAIRPIN_STUCT'] = rev[0].hairpin_th
-        if (
-            (go_int == 1) and
-            (global_settings_data[0].show_secondary_structure_alignment == 1) and
-            (intl[0].hairpin_struct != NULL)
-        ):
-            sqtemp_b = <bytes> intl[0].hairpin_struct
-            sqtemp_str = sqtemp_b.decode('utf8')
-            output_dict[f'PRIMER_{int_oligo}_{i}_HAIRPIN_STUCT'] = sqtemp_str
-            primer_internal_i['HAIRPIN_STUCT'] = intl[0].hairpin_th
-        # Print out primer mispriming scores
-        if seq_lib_num_seq(global_settings_data[0].p_args.repeat_lib) > 0:
-            if go_fwd == 1:
-                sqtemp_b = <bytes> fwd[0].repeat_sim.name
-                output_dict[f'PRIMER_LEFT_{i}_LIBRARY_MISPRIMING'] = (
-                    fwd[0].repeat_sim.score[fwd[0].repeat_sim.max],
-                    sqtemp_b.decode('utf8'),
-                )
-                primer_left_i['LIBRARY_MISPRIMING'] = (
-                    fwd[0].repeat_sim.score[fwd[0].repeat_sim.max],
-                    sqtemp_b.decode('utf8'),
-                )
-            if go_rev == 1:
-                sqtemp_b = <bytes> rev[0].repeat_sim.name
-                output_dict[f'PRIMER_RIGHT_{i}_LIBRARY_MISPRIMING'] = (
-                    rev[0].repeat_sim.score[rev[0].repeat_sim.max],
-                    sqtemp_b.decode('utf8'),
-                )
-                primer_right_i['LIBRARY_MISPRIMING'] = (
-                    rev[0].repeat_sim.score[rev[0].repeat_sim.max],
-                    sqtemp_b.decode('utf8'),
-                )
-
-            if retval[0].output_type == p3_output_type.primer_pairs:
-                sqtemp_b = <bytes> retval[0].best_pairs.pairs[i].rep_name
-                output_dict[f'PRIMER_PAIR_{i}_LIBRARY_MISPRIMING'] = (
-                    retval[0].best_pairs.pairs[i].repeat_sim,
-                    sqtemp_b.decode('utf8'),
-                )
-                primer_pair_i['LIBRARY_MISPRIMING'] = (
-                    retval[0].best_pairs.pairs[i].repeat_sim,
-                    sqtemp_b.decode('utf8'),
-                )
-        # Print out internal oligo mispriming scores
-        if (
-            (go_int == 1) and
-            (seq_lib_num_seq(global_settings_data[0].o_args.repeat_lib) > 0)
-        ):
-            sqtemp_b = <bytes> intl[0].repeat_sim.name
-            output_dict[f'PRIMER_{int_oligo}_{i}_LIBRARY_MISPRIMING'] = (
-                intl[0].repeat_sim.score[intl[0].repeat_sim.max],
-                sqtemp_b.decode('utf8'),
-            )
-            primer_internal_i['LIBRARY_MISPRIMING'] = (
-                intl[0].repeat_sim.score[intl[0].repeat_sim.max],
-                sqtemp_b.decode('utf8'),
-            )
-
-
-        # If a sequence quality was provided, print it*/
-        if sequence_args_data[0].quality != NULL:
-            if go_fwd == 1:
-                output_dict[f'PRIMER_LEFT_{i}_MIN_SEQ_QUALITY'] = fwd[0].seq_quality
-                primer_left_i['MIN_SEQ_QUALITY'] = fwd[0].seq_quality
-            if go_rev == 1:
-                output_dict[f'PRIMER_RIGHT_{i}_MIN_SEQ_QUALITY'] = rev[0].seq_quality
-                primer_right_i['MIN_SEQ_QUALITY'] = rev[0].seq_quality
-            if go_int == 1:
-                output_dict[f'PRIMER_{int_oligo}_{i}_MIN_SEQ_QUALITY'] = intl[0].seq_quality
-                primer_internal_i['MIN_SEQ_QUALITY'] = intl[0].seq_quality
-
-        # Print position penalty, this is for backward compatibility
-        if (
-            not pr_default_position_penalties(global_settings_data) or
-            not PR_START_CODON_POS_IS_NULL(sequence_args_data)
-        ):
-            if go_fwd == 1:
-                output_dict[f'PRIMER_LEFT_{i}_POSITION_PENALTY'] = fwd[0].position_penalty
-                primer_left_i['POSITION_PENALTY'] = fwd[0].position_penalty
-            if go_rev == 1:
-                output_dict[f'PRIMER_RIGHT_{i}_POSITION_PENALTY'] = rev[0].position_penalty
-                primer_right_i['POSITION_PENALTY'] = rev[0].position_penalty
-
-        # Print primer end stability
-        if go_fwd == 1:
-            output_dict[f'PRIMER_LEFT_{i}_END_STABILITY'] = fwd[0].end_stability
-            primer_left_i['END_STABILITY'] = fwd[0].end_stability
-        if go_rev == 1:
-            output_dict[f'PRIMER_RIGHT_{i}_END_STABILITY'] = rev[0].end_stability
-            primer_right_i['END_STABILITY'] = rev[0].end_stability
-
-        # Print primer template mispriming
-        if (
-            (global_settings_data[0].thermodynamic_template_alignment == 0) and
-            (go_fwd == 1) and
-            (oligo_max_template_mispriming(fwd) != ALIGN_SCORE_UNDEF)
-        ):
-            output_dict[f'PRIMER_LEFT_{i}_TEMPLATE_MISPRIMING'] = \
-                oligo_max_template_mispriming(fwd)
-            primer_left_i['TEMPLATE_MISPRIMING'] = \
-                oligo_max_template_mispriming(fwd)
-        if (
-            (global_settings_data[0].thermodynamic_template_alignment == 0) and
-            (go_rev == 1) and
-            (oligo_max_template_mispriming(rev) != ALIGN_SCORE_UNDEF)
-        ):
-            output_dict[f'PRIMER_RIGHT_{i}_TEMPLATE_MISPRIMING'] = \
-                oligo_max_template_mispriming(rev)
-            primer_right_i['TEMPLATE_MISPRIMING'] = \
-                oligo_max_template_mispriming(rev)
-
-        # Print primer template mispriming, thermodynamical approach*/
-        if (
-            (global_settings_data[0].thermodynamic_template_alignment == 0) and
-            (go_fwd == 1) and
-            (oligo_max_template_mispriming(fwd) != ALIGN_SCORE_UNDEF)
-        ):
-            output_dict[f'PRIMER_LEFT_{i}_TEMPLATE_MISPRIMING_TH'] = \
-                oligo_max_template_mispriming_thermod(fwd)
-            primer_left_i['TEMPLATE_MISPRIMING_TH'] = \
-                oligo_max_template_mispriming_thermod(fwd)
-
-        if (
-            (global_settings_data[0].thermodynamic_template_alignment == 0) and
-            (go_rev == 1) and
-            (oligo_max_template_mispriming(rev) != ALIGN_SCORE_UNDEF)
-        ):
-            output_dict[f'PRIMER_RIGHT_{i}_TEMPLATE_MISPRIMING_TH'] = \
-                oligo_max_template_mispriming_thermod(rev)
-            primer_right_i['TEMPLATE_MISPRIMING_TH'] = \
-                oligo_max_template_mispriming_thermod(rev)
-
-        # Print primer secondary structures*/
-        if (
-            (go_fwd == 1) and
-            (global_settings_data[0].show_secondary_structure_alignment == 1) and
-            (oligo_max_template_mispriming_struct(fwd) != NULL)
-        ):
-            sqtemp_b = <bytes> oligo_max_template_mispriming_struct(fwd)
-            output_dict[f'PRIMER_LEFT_{i}_TEMPLATE_MISPRIMING_STUCT'] = sqtemp_b.decode('utf8')
-            primer_left_i['TEMPLATE_MISPRIMING_STUCT'] = sqtemp_b.decode('utf8')
-
-        if (
-            (go_rev == 1) and
-            (global_settings_data[0].show_secondary_structure_alignment == 1) and
-            (oligo_max_template_mispriming_struct(rev) != NULL)
-        ):
-            sqtemp_b = <bytes> oligo_max_template_mispriming_struct(rev)
-            output_dict[f'PRIMER_RIGHT_{i}_TEMPLATE_MISPRIMING_STUCT'] = sqtemp_b.decode('utf8')
-            primer_right_i['TEMPLATE_MISPRIMING_STUCT'] = sqtemp_b.decode('utf8')
-
-        # Print the pair parameters*/
-        if retval[0].output_type == p3_output_type.primer_pairs:
-            if (go_int == 1) and (sequence_args_data[0].quality != NULL):
-                output_dict[f'PRIMER_{int_oligo}_{i}_MIN_SEQ_QUALITY'] = intl[0].seq_quality
-                primer_internal_i['MIN_SEQ_QUALITY'] = intl[0].seq_quality
-
-            # Print pair comp_any
-            if global_settings_data[0].thermodynamic_oligo_alignment == 0:
-                output_dict[f'PRIMER_PAIR_{i}_COMPL_ANY'] = \
-                    retval[0].best_pairs.pairs[i].compl_any
-                primer_pair_i['COMPL_ANY'] = \
-                    retval[0].best_pairs.pairs[i].compl_any
-
-            if global_settings_data[0].thermodynamic_oligo_alignment == 1:
-                output_dict[f'PRIMER_PAIR_{i}_COMPL_ANY_TH'] = \
-                    retval[0].best_pairs.pairs[i].compl_any
-                primer_pair_i['COMPL_ANY_TH'] = \
-                    retval[0].best_pairs.pairs[i].compl_any
-
-            # Print primer secondary structures */
-            if (
-                (global_settings_data[0].show_secondary_structure_alignment == 1) and
-                (retval[0].best_pairs.pairs[i].compl_any_struct != NULL)
-            ):
-                sqtemp_b = <bytes> retval[0].best_pairs.pairs[i].compl_any_struct
-                output_dict[f'PRIMER_PAIR_{i}_COMPL_ANY_STUCT'] = sqtemp_b.decode('utf8')
-                primer_pair_i['COMPL_ANY_STUCT'] = sqtemp_b.decode('utf8')
-
-            # Print pair comp_end
-            if global_settings_data[0].thermodynamic_oligo_alignment == 0:
-                output_dict[f'PRIMER_PAIR_{i}_COMPL_END'] = \
-                    retval[0].best_pairs.pairs[i].compl_end
-                primer_pair_i['COMPL_END'] = \
-                    retval[0].best_pairs.pairs[i].compl_end
-
-            if global_settings_data[0].thermodynamic_oligo_alignment == 1:
-                output_dict[f'PRIMER_PAIR_{i}_COMPL_END_TH'] = \
-                    retval[0].best_pairs.pairs[i].compl_end
-                primer_pair_i['COMPL_END_TH'] = \
-                    retval[0].best_pairs.pairs[i].compl_end
-
-            # Print primer secondary structures*/
-            if (
-                (global_settings_data[0].show_secondary_structure_alignment == 1) and
-                (retval[0].best_pairs.pairs[i].compl_end_struct != NULL)
-            ):
-                sqtemp_b = <bytes> retval[0].best_pairs.pairs[i].compl_end_struct
-                output_dict[f'PRIMER_PAIR_{i}_COMPL_END_STUCT'] = sqtemp_b.decode('utf8')
-                primer_pair_i['COMPL_END_STUCT'] = sqtemp_b.decode('utf8')
-
-            # Print product size
-            product_size = retval[0].best_pairs.pairs[i].product_size
-            if sequence_args_data[0].overhang_left != NULL:
-                product_size += strlen(sequence_args_data[0].overhang_left)
-            if sequence_args_data[0].overhang_right != NULL:
-                product_size += strlen(sequence_args_data[0].overhang_right)
-            output_dict[f'PRIMER_PAIR_{i}_PRODUCT_SIZE'] = product_size
-            primer_pair_i['PRODUCT_SIZE'] = product_size
-
-            # Print the product Tm if a Tm range is defined
-            if (
-                (global_settings_data[0].product_max_tm != PR_DEFAULT_PRODUCT_MAX_TM) or
-                (global_settings_data[0].product_min_tm != PR_DEFAULT_PRODUCT_MIN_TM)
-            ):
-                output_dict[f'PRIMER_PAIR_{i}_PRODUCT_TM'] = \
-                    retval[0].best_pairs.pairs[i].product_tm
-                primer_pair_i['PRODUCT_TM'] = \
-                    retval[0].best_pairs.pairs[i].product_tm
-
-                output_dict[f'PRIMER_PAIR_{i}_PRODUCT_TM_OLIGO_TM_DIFF'] = \
-                    retval[0].best_pairs.pairs[i].product_tm_oligo_tm_diff
-                primer_pair_i['PRODUCT_TM_OLIGO_TM_DIFF'] = \
-                    retval[0].best_pairs.pairs[i].product_tm_oligo_tm_diff
-
-                output_dict[f'PRIMER_PAIR_{i}_T_OPT_A'] = retval[0].best_pairs.pairs[i].t_opt_a
-                primer_pair_i['T_OPT_A'] = retval[0].best_pairs.pairs[i].t_opt_a
-            else:
-                output_dict[f'PRIMER_PAIR_{i}_PRODUCT_TM'] = \
-                retval[0].best_pairs.pairs[i].product_tm
-                primer_pair_i['PRODUCT_TM'] = \
-                    retval[0].best_pairs.pairs[i].product_tm
-
-            # Print the primer pair template mispriming
-            if (
-                (global_settings_data[0].thermodynamic_template_alignment == 0) and
-                (retval[0].best_pairs.pairs[i].template_mispriming != ALIGN_SCORE_UNDEF)
-            ):
-                output_dict[f'PRIMER_PAIR_{i}_TEMPLATE_MISPRIMING'] = \
-                    retval[0].best_pairs.pairs[i].template_mispriming
-                primer_pair_i['TEMPLATE_MISPRIMING'] = \
-                    retval[0].best_pairs.pairs[i].template_mispriming
-
-            # Print the primer pair template mispriming. Thermodynamic approach.
-            if (
-                    (global_settings_data[0].thermodynamic_template_alignment == 1) and
-                    (retval[0].best_pairs.pairs[i].template_mispriming != ALIGN_SCORE_UNDEF)
-            ):
-                output_dict[f'PRIMER_PAIR_{i}_TEMPLATE_MISPRIMING_TH'] = \
-                    retval[0].best_pairs.pairs[i].template_mispriming
-                primer_pair_i['TEMPLATE_MISPRIMING_TH'] = \
-                    retval[0].best_pairs.pairs[i].template_mispriming
-
-            # Print primer secondary structures*/
-            if (
-                 (global_settings_data[0].show_secondary_structure_alignment == 1) and
-                (retval[0].best_pairs.pairs[i].template_mispriming_struct != NULL)
-            ):
-                sqtemp_b = <bytes> retval[0].best_pairs.pairs[i].template_mispriming_struct
-                output_dict[f'PRIMER_PAIR_{i}_TEMPLATE_MISPRIMING_STUCT'] = \
-                    sqtemp_b.decode('utf8')
-                primer_pair_i['TEMPLATE_MISPRIMING_STUCT'] = \
-                    sqtemp_b.decode('utf8')
-        # End of print parameters of primer pairs
-
-        # Conditionally assign elements to output_dict
-        if primer_pair_i:
-            output_dict['PRIMER_PAIR'][i] = primer_pair_i
-        if primer_left_i:
-            output_dict['PRIMER_LEFT'][i] = primer_left_i
-        if primer_right_i:
-            output_dict['PRIMER_RIGHT'][i] = primer_right_i
-        if primer_internal_i:
-            output_dict['PRIMER_INTERNAL'][i] = primer_internal_i
-    # End of the for big loop printing all data
+    _add_oligo_lists(output_dict)
     return output_dict
 
 
@@ -2444,9 +1800,6 @@ class ThermoAnalysis(_ThermoAnalysis):
         '''
         pywarnings.warn(SNAKE_CASE_DEPRECATED_MSG % 'calc_tm')
         return self.calc_tm(seq1)
-
-cdef extern from "libprimer3.h":
-    const char* libprimer3_release()
 
 def get_libprimer3_version() -> str:
     '''Get the version of the underlying libprimer3 C library.

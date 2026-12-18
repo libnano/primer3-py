@@ -32,6 +32,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
+          submodules: true
           fetch-depth: 0  # Need full history for tags
 
       - name: Set up Python
@@ -74,6 +75,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          submodules: true
 
       - name: Configure version
         shell: bash
@@ -113,9 +116,11 @@ jobs:
             python -m pip install --upgrade pip setuptools wheel &&
             cd {project} &&
             python -m pip install -e ".[dev]"
+          # tests/conftest.py builds the Primer3 programs that the tests
+          # compare with; the wheels do not contain them
           CIBW_TEST_COMMAND_MACOS: "pytest {project}/tests -v"
           CIBW_TEST_COMMAND_LINUX: "pytest {project}/tests -v"
-          CIBW_TEST_COMMAND_WINDOWS: "pytest {project}\\tests -v"
+          CIBW_TEST_COMMAND_WINDOWS: "pytest {project}\\tests"
           CIBW_BUILD_VERBOSITY: 1
 
       - name: Upload wheel artifacts
@@ -131,6 +136,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          submodules: true
 
       - name: Configure version
         shell: bash
