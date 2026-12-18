@@ -16,7 +16,7 @@ include primer3/src/libprimer3/klib/khash.h
 include primer3/src/libprimer3/klib/README.md
 
 # Tests and examples
-recursive-include tests *.py *_input thal_output
+recursive-include tests *.py *.json *_input thal_output
 recursive-include examples *.py
 
 # Debug and profiling

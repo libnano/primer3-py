@@ -101,12 +101,7 @@ def _wrap_path_fix(k: str, v: str) -> str:
         ValueError: path not found for key
     '''
     if not os.path.isdir(v):
-        if v[0:1] == './':
-            x = os.path.join(LIBPRIMER3_DIR, v[2:-1])
-        elif v[0:2] == '../':
-            x = os.path.join(LIBPRIMER3_DIR, v[3:-1])
-        else:
-            x = os.path.join(LIBPRIMER3_DIR, v)
+        x = os.path.join(LIBPRIMER3_DIR, v)
     else:
         x = v
     if not os.path.isdir(x):
