@@ -32,6 +32,7 @@ stringent performance requirments, you should consider using the C API
 and/or Cython modules directly. See the docs for more details.
 
 '''
+import threading
 import warnings
 from typing import (
     Any,
@@ -45,7 +46,25 @@ from primer3 import (  # type: ignore
 )
 
 DEFAULT_P3_ARGS = argdefaults.Primer3PyArguments()
+# The instance of the thread that imported this module. Each function below
+# sets its arguments on an instance and then calculates, so threads must not
+# share one: every other thread gets its own from `_thermo_analysis()`.
 THERMO_ANALYSIS = thermoanalysis.ThermoAnalysis()
+_THERMO_ANALYSIS_IMPORT_THREAD = threading.get_ident()
+_THREAD_LOCAL = threading.local()
+
+
+def _thermo_analysis() -> thermoanalysis.ThermoAnalysis:
+    '''Return the ``ThermoAnalysis`` instance of the calling thread'''
+    if threading.get_ident() == _THERMO_ANALYSIS_IMPORT_THREAD:
+        return THERMO_ANALYSIS
+    try:
+        return _THREAD_LOCAL.thermo_analysis
+    except AttributeError:
+        ta = thermoanalysis.ThermoAnalysis()
+        _THREAD_LOCAL.thermo_analysis = ta
+        return ta
+
 
 Str_Bytes_T = Union[str, bytes, object]
 
@@ -88,8 +107,10 @@ def calc_hairpin(
         :class:`RuntimeError`
 
     '''
-    THERMO_ANALYSIS.set_thermo_args(**locals())
-    return THERMO_ANALYSIS.calc_hairpin(seq, output_structure).check_exc()
+    args = locals()
+    ta = _thermo_analysis()
+    ta.set_thermo_args(**args)
+    return ta.calc_hairpin(seq, output_structure).check_exc()
 
 
 def calcHairpin(
@@ -130,8 +151,10 @@ def calcHairpin(
         :class:`RuntimeError`
 
     '''
-    THERMO_ANALYSIS.set_thermo_args(**locals())
-    return THERMO_ANALYSIS.calcHairpin(seq, output_structure).check_exc()
+    args = locals()
+    ta = _thermo_analysis()
+    ta.set_thermo_args(**args)
+    return ta.calcHairpin(seq, output_structure).check_exc()
 
 
 def calc_homodimer(
@@ -170,8 +193,10 @@ def calc_homodimer(
         :class:`RuntimeError`
 
     '''
-    THERMO_ANALYSIS.set_thermo_args(**locals())
-    return THERMO_ANALYSIS.calc_homodimer(seq, output_structure).check_exc()
+    args = locals()
+    ta = _thermo_analysis()
+    ta.set_thermo_args(**args)
+    return ta.calc_homodimer(seq, output_structure).check_exc()
 
 
 def calcHomodimer(
@@ -212,8 +237,10 @@ def calcHomodimer(
         :class:`RuntimeError`
 
     '''
-    THERMO_ANALYSIS.set_thermo_args(**locals())
-    return THERMO_ANALYSIS.calcHomodimer(seq, output_structure).check_exc()
+    args = locals()
+    ta = _thermo_analysis()
+    ta.set_thermo_args(**args)
+    return ta.calcHomodimer(seq, output_structure).check_exc()
 
 
 def calc_heterodimer(
@@ -253,8 +280,10 @@ def calc_heterodimer(
         :class:`RuntimeError`
 
     '''
-    THERMO_ANALYSIS.set_thermo_args(**locals())
-    return THERMO_ANALYSIS.calc_heterodimer(
+    args = locals()
+    ta = _thermo_analysis()
+    ta.set_thermo_args(**args)
+    return ta.calc_heterodimer(
         seq1,
         seq2,
         output_structure,
@@ -300,8 +329,10 @@ def calcHeterodimer(
         :class:`RuntimeError`
 
     '''
-    THERMO_ANALYSIS.set_thermo_args(**locals())
-    return THERMO_ANALYSIS.calcHeterodimer(
+    args = locals()
+    ta = _thermo_analysis()
+    ta.set_thermo_args(**args)
+    return ta.calcHeterodimer(
         seq1,
         seq2,
         output_structure,
@@ -345,8 +376,10 @@ def calc_end_stability(
         :class:`RuntimeError`
 
     '''
-    THERMO_ANALYSIS.set_thermo_args(**locals())
-    return THERMO_ANALYSIS.calc_end_stability(seq1, seq2).check_exc()
+    args = locals()
+    ta = _thermo_analysis()
+    ta.set_thermo_args(**args)
+    return ta.calc_end_stability(seq1, seq2).check_exc()
 
 
 def calcEndStability(
@@ -388,8 +421,10 @@ def calcEndStability(
         :class:`RuntimeError`
 
     '''
-    THERMO_ANALYSIS.set_thermo_args(**locals())
-    return THERMO_ANALYSIS.calcEndStability(seq1, seq2).check_exc()
+    args = locals()
+    ta = _thermo_analysis()
+    ta.set_thermo_args(**args)
+    return ta.calcEndStability(seq1, seq2).check_exc()
 
 
 def calc_tm(
@@ -436,8 +471,10 @@ def calc_tm(
         The melting temperature in degrees Celsius (float).
 
     '''
-    THERMO_ANALYSIS.set_thermo_args(**locals())
-    return THERMO_ANALYSIS.calc_tm(seq)
+    args = locals()
+    ta = _thermo_analysis()
+    ta.set_thermo_args(**args)
+    return ta.calc_tm(seq)
 
 
 def calcTm(
@@ -486,8 +523,10 @@ def calcTm(
         The melting temperature in degrees Celsius (float).
 
     '''
-    THERMO_ANALYSIS.set_thermo_args(**locals())
-    return THERMO_ANALYSIS.calcTm(seq)
+    args = locals()
+    ta = _thermo_analysis()
+    ta.set_thermo_args(**args)
+    return ta.calcTm(seq)
 
 
 # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ Tm-only aliases ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ #
@@ -548,7 +587,7 @@ def design_primers(
         BoulderIO output from ``primer3_main``)
 
     '''
-    return THERMO_ANALYSIS.run_design(
+    return _thermo_analysis().run_design(
         global_args=global_args,
         seq_args=seq_args,
         misprime_lib=misprime_lib,
@@ -580,7 +619,7 @@ def designPrimers(
 
     '''
     warnings.warn('Function deprecated please use "design_primers" instead')
-    return THERMO_ANALYSIS.run_design(
+    return _thermo_analysis().run_design(
         global_args=global_args,
         seq_args=seq_args,
         misprime_lib=misprime_lib,

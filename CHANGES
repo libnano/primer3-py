@@ -55,7 +55,10 @@
 - `tm_method` accepts `santalucia_2004` (2), new in Primer3 3.0. Unknown integer
   values of `tm_method` and `salt_correction_method` raise `ValueError`.
 - `calc_hairpin`, `calc_homodimer`, `calc_heterodimer`, `calc_end_stability`
-  and `calc_tm` can run in several threads at the same time.
+  and `calc_tm` can run in several threads at the same time. The functions of
+  `primer3.bindings` give each thread its own `ThermoAnalysis`, so calls in
+  threads no longer crash or use the arguments of another thread (#187). A
+  `ThermoAnalysis` object should still not be shared between threads.
 - The package no longer installs the Primer3 programs (`primer3_core`,
   `ntthal`, `oligotm`, ...) or Primer3's C sources; it never ran them. Building
   from source no longer needs `make` (or MinGW on Windows). The tests build the

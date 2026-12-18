@@ -26,12 +26,16 @@ as the thal() calls are very fast
 
 '''
 import random
+import sys
 import threading
 import time
 import unittest
 from typing import Any
 
-from primer3 import thermoanalysis  # type: ignore
+from primer3 import (  # type: ignore
+    bindings,
+    thermoanalysis,
+)
 
 
 def make_random_params() -> dict[str, Any]:
@@ -209,6 +213,50 @@ class TestThermoAnalysisInThread(unittest.TestCase):
             self.assertEqual(len(thread_results), 5)
             for result in thread_results:
                 self.assertEqual(result, expected)
+
+    def test_bindings_thread_arguments(self):
+        '''The functions of `primer3.bindings` use the arguments of their own
+        call, also when other threads call them with other arguments at the
+        same time (issue #187).
+        '''
+        seq = 'GTAAAACGACGGCCAGTCCCAGTCACGACGTTGTAAAACG'
+        expected = {
+            mv: (
+                bindings.calc_homodimer(seq, mv_conc=mv).dg,
+                bindings.calc_hairpin(seq, mv_conc=mv).dg,
+                bindings.calc_tm(seq, mv_conc=mv),
+            )
+            for mv in (20, 200)
+        }
+        self.assertNotEqual(expected[20], expected[200])
+        wrong: list[Any] = []
+
+        def work(mv):
+            for _ in range(500):
+                got = (
+                    bindings.calc_homodimer(seq, mv_conc=mv).dg,
+                    bindings.calc_hairpin(seq, mv_conc=mv).dg,
+                    bindings.calc_tm(seq, mv_conc=mv),
+                )
+                if got != expected[mv]:
+                    wrong.append((mv, got))
+
+        # Switch threads as often as possible, so that a thread is often
+        # interrupted between setting its arguments and calculating
+        switch_interval = sys.getswitchinterval()
+        sys.setswitchinterval(1e-6)
+        try:
+            thread_list = [
+                threading.Thread(target=work, args=(mv,))
+                for mv in (20, 200) * 4
+            ]
+            for t in thread_list:
+                t.start()
+            for t in thread_list:
+                t.join()
+        finally:
+            sys.setswitchinterval(switch_interval)
+        self.assertEqual(wrong, [])
 
     def test_primer_design_thread_safety(self):
         '''Test primer design (`run_design`) for thread safety
