@@ -1,7 +1,16 @@
 # Changelog
 
-## Unreleased
+## Version 2.4.1 (December 29, 2026)
 
+- Fix crashes and wrong results when the functions in `primer3.bindings` are
+  called from several threads (see issue #187 and PR #188; thanks to
+  @manulera). They share one `ThermoAnalysis` instance, and calls are now
+  serialized with a lock.
+- Fix crashes when several threads each use their own `ThermoAnalysis`
+  instance and a calculation reports an error (for example, two sequences that
+  are both longer than 60 nt), and remove shared state from the Owczarzy salt
+  correction.
+- Document how to use primer3-py from several threads.
 - **Stop shipping Amplicon3 in wheels.** The `amplicon3_core` program and the
   `amplicontm.c` / `amplicontm.h` / `amplicontm_main.c` sources are GPL-3
   licensed (derived from DECIPHER), while primer3-py is GPL-2.0-or-later, and

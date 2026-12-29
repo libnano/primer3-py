@@ -94,6 +94,17 @@ For finer grain control of analysis, use {py:mod}`primer3.thermoanalysis`.
 NOTE. camelCase methods are deprecated.  Please write all new code with
 {py:class}`primer3.thermoanalysis.ThermoAnalysis` snake case methods
 
+### Using threads
+
+The functions in {py:mod}`primer3.bindings` (such as `primer3.calc_tm` and
+`primer3.design_primers`) can be called from several threads. They share one
+{py:class}`primer3.thermoanalysis.ThermoAnalysis` instance, so the calls run one
+at a time.
+
+To run thermodynamic calculations in parallel, create one `ThermoAnalysis`
+instance per thread. Do not share an instance between threads: its arguments
+could change while another thread is calculating.
+
 ## Primer design
 
 **Primer3-py** includes bindings for the Primer3 primer design pipeline. The
