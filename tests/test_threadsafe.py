@@ -315,3 +315,55 @@ class TestBindingsInThread(unittest.TestCase):
             len(mismatches), 0,
             f'{len(mismatches)} wrong results, e.g. {mismatches[:3]}',
         )
+
+    def test_errors_in_threads(self):
+        '''Test that an error in one thread does not affect the others.
+
+        Each thread has its own `ThermoAnalysis`. `thal` reports errors with
+        `longjmp`, which must not jump into the stack of another thread.
+        '''
+        local_random = random.Random(42)
+
+        def rand_seq(length: int) -> str:
+            return ''.join(local_random.choice('ATGC') for _ in range(length))
+
+        # `thal` rejects a pair of sequences that are both longer than 60 nt
+        long_seq1, long_seq2 = rand_seq(100), rand_seq(100)
+        seq1, seq2 = rand_seq(55), rand_seq(55)
+        expected = thermoanalysis.ThermoAnalysis().calc_heterodimer(
+            seq1, seq2,
+        ).dg
+
+        thread_count = 8
+        failures = [0] * thread_count
+
+        def error_thread(i: int) -> None:
+            thermo_analysis = thermoanalysis.ThermoAnalysis()
+            for _ in range(1000):
+                try:
+                    thermo_analysis.calc_heterodimer(
+                        long_seq1, long_seq2,
+                    ).check_exc()
+                    failures[i] += 1
+                except RuntimeError:
+                    pass
+
+        def valid_thread(i: int) -> None:
+            thermo_analysis = thermoanalysis.ThermoAnalysis()
+            for _ in range(1000):
+                if thermo_analysis.calc_heterodimer(seq1, seq2).dg != expected:
+                    failures[i] += 1
+
+        thread_list = [
+            threading.Thread(
+                target=error_thread if i % 2 else valid_thread,
+                args=(i,),
+            )
+            for i in range(thread_count)
+        ]
+        for t in thread_list:
+            t.start()
+        for t in thread_list:
+            t.join()
+
+        self.assertEqual(sum(failures), 0)

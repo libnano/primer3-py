@@ -344,7 +344,15 @@ static struct triloop* triloopEntropies = NULL; /* ther penalties for given tril
 static struct triloop* triloopEnthalpies = NULL; /* ther penalties for given triloop seq-s */
 static struct tetraloop* tetraloopEntropies = NULL; /* ther penalties for given tetraloop seq-s */
 static struct tetraloop* tetraloopEnthalpies = NULL; /* ther penalties for given tetraloop seq-s */
-static jmp_buf _jmp_buf;
+/* primer3-py: one buffer per thread. `thal()` runs without the GIL, and with a
+ * shared buffer an error in one thread could longjmp into another thread's
+ * stack. */
+#if defined(_MSC_VER)
+#define THAL_THREAD_LOCAL __declspec(thread)
+#else
+#define THAL_THREAD_LOCAL __thread
+#endif
+static THAL_THREAD_LOCAL jmp_buf _jmp_buf;
 
 /* Initialize the thermodynamic values (parameters) */
 int thal_set_null_parameters(thal_parameters *a) {

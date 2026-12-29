@@ -211,7 +211,15 @@ static tetraloop_t tetraloopEnthalpies[146];
 /*             End definitions for thermodynamic data                 */
 /**********************************************************************/
 
-static jmp_buf _jmp_buf;
+/* primer3-py: one buffer per thread. `thal()` runs without the GIL, and with a
+ * shared buffer an error in one thread could longjmp into another thread's
+ * stack. */
+#if defined(_MSC_VER)
+#define THAL_THREAD_LOCAL __declspec(thread)
+#else
+#define THAL_THREAD_LOCAL __thread
+#endif
+static THAL_THREAD_LOCAL jmp_buf _jmp_buf;
 
 
 /*** INCLUDE THAL FLEX HEADER CODE ***/
