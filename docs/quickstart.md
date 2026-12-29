@@ -82,12 +82,24 @@ used to define the parameters of the respective calculation:
         **annealing_temp_c** (float)
             Actual annealing temperature of the PCR reaction
         **max_nn_length** (int)
-            Maximum length for nearest-neighbor calcs
+            Maximum length for nearest-neighbor calcs, at most 36
         **tm_method** (str)
             Tm calculation method (breslauer or santalucia)
         **salt_corrections_method**
             Salt correction method (schildkraut, wczarzy, santalucia)
 
+```
+
+`calc_tm` uses the nearest-neighbor model for sequences of up to 36 bases, the
+limit of Primer3, and a formula based on the GC content for longer ones. For the
+nearest-neighbor Tm of 37 to 60 bases, calculate the Tm of the duplex with the
+reverse complement. With the default `tm_method` and `salt_corrections_method`,
+this gives the same values as `calc_tm` up to 36 bases:
+
+```python
+from primer3 import bindings, p3helpers
+
+bindings.calc_heterodimer(seq, p3helpers.reverse_complement(seq)).tm
 ```
 
 For finer grain control of analysis, use {py:mod}`primer3.thermoanalysis`.
@@ -102,7 +114,7 @@ mirror the BoulderIO input files required by the Primer3 binaries. There
 are numerous examples of how to use the pipeline in the `tests/` directory.
 
 For documentation regarding the input and output parameters of the pipeline,
-please see the [Primer3 manual](https://htmlpreview.github.io/?https://github.com/libnano/primer3/blob/primer3-py-integration/src/primer3_manual.htm)
+please see the [Primer3 manual](https://htmlpreview.github.io/?https://github.com/primer3-org/primer3/blob/main/src/primer3_manual.htm)
 (see [](included_primer3.md) for the included version).
 
 It is worth noting that some of the inputs deviate from the string format

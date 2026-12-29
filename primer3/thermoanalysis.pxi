@@ -30,10 +30,9 @@ cdef extern from "thal.h":
         thal_end2 = 3,
         thal_hairpin = 4
 
-    # The fields are used through the shadow structs `p3_thal_args_t` and
-    # `p3_thal_results_t`; they are declared here only so that
-    # `thermoanalysis.pyx` can check at import that the shadow structs have
-    # the same layout.
+    # The fields are used through the shadow struct `p3_thal_args_t`; they are
+    # declared here only so that `thermoanalysis.pyx` can check at import that
+    # the shadow struct has the same layout.
     ctypedef struct thal_args:
         int type
         int maxLoop
@@ -107,69 +106,28 @@ cdef extern from "oligotm.h":
     ) nogil
 
 
-cdef extern from "libprimer3.h":  # includes p3_seq_lib.h
-    ctypedef struct pr_append_str:
-        int storage_size
-        char* data
-
-    ctypedef struct seq_lib:
-        pr_append_str error
-
-    seq_lib* create_empty_seq_lib()
-
-    void destroy_seq_lib(seq_lib *lib)
-    int add_seq_to_seq_lib(
-        seq_lib *lib,
-        const char *seq,
-        const char *seq_id_plus,
-        const char *errfrag,
-    )
-    int reverse_complement_seq_lib(seq_lib *lib)
-
-
-cdef extern from "masker.h":
-    const int DEFAULT_WORD_LEN_2
-
-    ctypedef struct formula_parameters:
-        pass
-
-    ctypedef struct masker_parameters:
-        int window_size
-        unsigned int nlists
-        char* list_prefix
-        formula_parameters** fp
-
-    formula_parameters** create_default_formula_parameters(
-        const char *,
-        const char *,
-        pr_append_str *,
-    )
-    void delete_formula_parameters(
-        formula_parameters** fp,
-        unsigned int nlists,
-    )
+cdef extern from "p3_exit_codes.h":
+    const int P3_EXIT_OK
+    const int P3_EXIT_OUT_OF_MEMORY
+    const int P3_EXIT_INPUT_ERROR
+    const int P3_EXIT_PROGRAM_ERROR
 
 
 # NOTE: Only the fields that the bindings use are declared. The compiler takes
 # the layout from the header.
 cdef extern from "libprimer3.h":
-    ctypedef struct args_for_one_oligo_or_primer:
-        seq_lib* repeat_lib
+    ctypedef struct pr_append_str:
+        char* data
 
     ctypedef struct p3_global_settings:
-        args_for_one_oligo_or_primer p_args
-        args_for_one_oligo_or_primer o_args
-        int mask_template
-        int masking_parameters_changed
-        int explain_flag
-        masker_parameters mp
+        pass
 
     # `seq_args` is also the name of a Python argument
     ctypedef struct seq_args_t "seq_args":
         pass
 
     ctypedef struct p3retval:
-        pass
+        int tag_error  # 1 if the error is in the tags
 
     const char* libprimer3_release()
 
@@ -179,78 +137,67 @@ cdef extern from "libprimer3.h":
     p3_global_settings* p3_create_global_settings()
     void p3_destroy_global_settings(p3_global_settings*)
 
-    void p3_set_gs_primer_explain_flag(p3_global_settings *p, int val)
-
     seq_args_t* create_seq_arg()
     void destroy_seq_args(seq_args_t*)
 
-    p3retval* choose_primers(
-        const p3_global_settings*,
-        seq_args_t*
-    )
-    void destroy_secondary_structures(
-        const p3_global_settings *pa,
-        p3retval *retval,
-    )
-    void destroy_p3retval(p3retval *)
+    int p3_get_rv_error_code(const p3retval*)
+    void destroy_p3retval(p3retval*)
+
+    # Frees what the library keeps for the calling thread
     void destroy_dpal_thal_arg_holder()
 
 
 cdef extern from "read_boulder.h":
-    ctypedef struct read_boulder_record_results:
-        int explain_flag
-        int file_flag
+    ctypedef struct p3_record_state:
+        pass
 
-    ctypedef enum p3_file_type:
-        all_parameters    = 0,
-        sequence          = 1,
-        settings          = 2
-
-    # Set from PRIMER_MASK_KMERLIST_PATH; kept until freed
-    char* kmer_lists_path
-
-    int P3_READ_OUT_OF_MEMORY
-
-    int read_boulder_record_from_string(
-        const char **input,
-        const int *strict_tags,
-        int echo_output,
-        const p3_file_type read_file_type,
+    p3_record_state* p3_begin_record(
         p3_global_settings *pa,
-        seq_args_t *sarg,
+        seq_args_t *sa,
         pr_append_str *fatal_err,
         pr_append_str *nonfatal_err,
-        pr_append_str *warnings,
-        read_boulder_record_results *,
     )
+    int p3_set_tag(p3_record_state *rec, const char *tag, const char *value)
+    int p3_init_library(p3_record_state *rec, const char *tag)
+    int p3_add_library_sequence(
+        p3_record_state *rec,
+        const char *tag,
+        const char *name,
+        const char *sequence,
+    )
+    p3retval* p3_run_record(p3_record_state *rec) nogil
+    void p3_destroy_record(p3_record_state *rec)
 
 
 cdef extern from "print_boulder.h":
-    ctypedef enum p3_output_value_type:
-        p3_value_string        = 0,
-        p3_value_int           = 1,
-        p3_value_int_pair      = 2,
-        p3_value_double        = 3,
-        p3_value_double_string = 4
+    const int P3_NO_NUMBER
 
-    ctypedef struct p3_output_value:
-        p3_output_value_type type
-        const char *string
-        int integer[2]
-        double number
-        int precision
+    ctypedef struct p3_output_functions:
+        int (*text)(
+            void *context, const char *group, int number, const char *field,
+            const char *text,
+        ) noexcept
+        int (*integer)(
+            void *context, const char *group, int number, const char *field,
+            int value,
+        ) noexcept
+        int (*number)(
+            void *context, const char *group, int number, const char *field,
+            double value,
+        ) noexcept
+        int (*position)(
+            void *context, const char *group, int number, const char *field,
+            int start, int length,
+        ) noexcept
+        int (*library_hit)(
+            void *context, const char *group, int number, const char *field,
+            double score, const char *name,
+        ) noexcept
 
-    ctypedef int (*p3_output_fn)(
-        void *ctx,
-        const char *tag,
-        const p3_output_value *value,
-    ) noexcept
-
-    int p3_output_record(
-        const p3_global_settings *,
-        const seq_args_t *,
-        const p3retval *,
-        int explain_flag,
-        p3_output_fn output,
-        void *ctx,
+    int p3_output_tags(
+        const p3_global_settings *pa,
+        const seq_args_t *sa,
+        const p3retval *retval,
+        const p3_output_functions *functions,
+        void *context,
     )

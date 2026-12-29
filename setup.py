@@ -139,14 +139,10 @@ class CustomBuildExt(_build_ext):
 
     def build_extensions(self):
         # libprimer3.cc is C++11, all other files are C. `extra_compile_args`
-        # would pass the options to the C files too, so the C++ file is
-        # compiled on its own with its options:
-        # - gcc and clang: C++11
-        # - Microsoft compiler: <iso646.h>, which defines the operators that
-        #   Primer3 writes as words (`or`, `and`, `not`)
+        # would pass the option to the C files too, so the C++ file is
+        # compiled on its own. The Microsoft compiler needs no option.
         cc_args = (
-            ['/FIiso646.h'] if self.compiler.compiler_type == 'msvc' else
-            ['-std=c++11']
+            [] if self.compiler.compiler_type == 'msvc' else ['-std=c++11']
         )
         compile_all = self.compiler.compile
 
@@ -197,6 +193,8 @@ cython_extensions = [
             [pjoin('primer3', 'thermoanalysis.pyx')] + LIBPRIMER3_FPS
         ),
         include_dirs=[LIBPRIMER3_PATH],
+        # Each thread gets its own copy of Primer3's static variables
+        define_macros=[('P3_THREADS', None)],
         extra_compile_args=EXTRA_COMPILE_ARGS,
     ),
 ]

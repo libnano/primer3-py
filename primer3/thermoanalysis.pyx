@@ -53,10 +53,11 @@ Calculations are performed under the following paradigm:
 '''
 from cython cimport typeof
 from libc.stdlib cimport free
+from libc.string cimport memcpy
 
 import atexit
-import os.path as op
 import re
+import threading
 import warnings as pywarnings
 from typing import (
     Any,
@@ -78,8 +79,8 @@ SNAKE_CASE_DEPRECATED_MSG = 'Function deprecated please use "%s" instead'
 
 include 'thermoanalysis.pxi'
 
-# The offset and size of a field: compared for the shadow structs in
-# thermoanalysis.pxd and the structs of thal.h
+# The offset and size of a field: compared for the shadow struct in
+# thermoanalysis.pxd and the struct of thal.h
 cdef inline tuple _field(void* struct_ptr, void* field_ptr, size_t size):
     '''
     Args:
@@ -94,10 +95,10 @@ cdef inline tuple _field(void* struct_ptr, void* field_ptr, size_t size):
     return (<char*> field_ptr - <char*> struct_ptr, size)
 
 
-cdef bint _shadow_structs_match():
+cdef bint _shadow_struct_matches():
     '''
-    Compares the shadow structs `p3_thal_args_t` and `p3_thal_results_t` with
-    `thal_args` and `thal_results` of Primer3's `thal.h`
+    Compares the shadow struct `p3_thal_args_t` with `thal_args` of Primer3's
+    `thal.h`
 
     Returns:
         True if both have the same size and every field the same offset and
@@ -106,12 +107,7 @@ cdef bint _shadow_structs_match():
     '''
     cdef thal_args a
     cdef p3_thal_args_t sa
-    cdef thal_results r
-    cdef p3_thal_results_t sr
-    if (
-        sizeof(p3_thal_args_t) != sizeof(thal_args) or
-        sizeof(p3_thal_results_t) != sizeof(thal_results)
-    ):
+    if sizeof(p3_thal_args_t) != sizeof(thal_args):
         return False
     return [
         _field(&a, &a.type, sizeof(a.type)),
@@ -125,14 +121,6 @@ cdef bint _shadow_structs_match():
         _field(&a, &a.dmso_conc, sizeof(a.dmso_conc)),
         _field(&a, &a.dmso_fact, sizeof(a.dmso_fact)),
         _field(&a, &a.formamide_conc, sizeof(a.formamide_conc)),
-        _field(&r, &r.msg, sizeof(r.msg)),
-        _field(&r, &r.temp, sizeof(r.temp)),
-        _field(&r, &r.dg, sizeof(r.dg)),
-        _field(&r, &r.ds, sizeof(r.ds)),
-        _field(&r, &r.dh, sizeof(r.dh)),
-        _field(&r, &r.align_end_1, sizeof(r.align_end_1)),
-        _field(&r, &r.align_end_2, sizeof(r.align_end_2)),
-        _field(&r, &r.sec_struct, sizeof(r.sec_struct)),
     ] == [
         _field(&sa, &sa.type, sizeof(sa.type)),
         _field(&sa, &sa.maxLoop, sizeof(sa.maxLoop)),
@@ -145,20 +133,12 @@ cdef bint _shadow_structs_match():
         _field(&sa, &sa.dmso_conc, sizeof(sa.dmso_conc)),
         _field(&sa, &sa.dmso_fact, sizeof(sa.dmso_fact)),
         _field(&sa, &sa.formamide_conc, sizeof(sa.formamide_conc)),
-        _field(&sr, &sr.msg, sizeof(sr.msg)),
-        _field(&sr, &sr.temp, sizeof(sr.temp)),
-        _field(&sr, &sr.dg, sizeof(sr.dg)),
-        _field(&sr, &sr.ds, sizeof(sr.ds)),
-        _field(&sr, &sr.dh, sizeof(sr.dh)),
-        _field(&sr, &sr.align_end_1, sizeof(sr.align_end_1)),
-        _field(&sr, &sr.align_end_2, sizeof(sr.align_end_2)),
-        _field(&sr, &sr.sec_struct, sizeof(sr.sec_struct)),
     ]
 
 
-# The shadow structs in thermoanalysis.pxd must match the library's structs
-# field by field: Cython uses its own declarations
-if not _shadow_structs_match():
+# The shadow struct in thermoanalysis.pxd must match the library's struct
+# field by field: Cython uses its own declaration
+if not _shadow_struct_matches():
     raise ImportError('thermoanalysis.pxd does not match the Primer3 thal.h')
 
 Str_Bytes_T = Union[str, bytes]
@@ -183,15 +163,6 @@ cdef inline bytes _bytes(s):
             return str(s).encode('utf8')
         except Exception:
             raise TypeError(f'Expected str or bytes, got {type(s)}')
-
-
-cdef void _destroy_global_settings(p3_global_settings* settings) noexcept:
-    '''Frees the settings and their masking models, which
-    `p3_destroy_global_settings` leaves to the caller'''
-    if settings != NULL:
-        delete_formula_parameters(settings[0].mp.fp, settings[0].mp.nlists)
-        settings[0].mp.fp = NULL
-        p3_destroy_global_settings(settings)
 
 
 def _thal_structures_cleanup():
@@ -242,7 +213,6 @@ cdef class ThermoResult:
         self.thalres.temp = 0.0
         self.thalres.ds = self.thalres.dh = self.thalres.dg = 0.0
         self.thalres.align_end_1 = self.thalres.align_end_2 = 0
-        self.thalres.sec_struct = NULL
 
     @property
     def structure_found(self) -> bool:
@@ -378,6 +348,11 @@ def _conditional_get_enum_int(
     )
 
 
+# The longest sequence that `oligotm` accepts, see MAX_PRIMER_LENGTH in
+# Primer3's oligotm.c
+_MAX_NN_LENGTH = 36
+
+
 cdef class _ThermoAnalysis:
     ''' Python class that serves as the entry point for thermodynamic
     calculations. Should be instantiated with the proper thermodynamic
@@ -457,7 +432,7 @@ cdef class _ThermoAnalysis:
             temp_only: print only temp to stderr
             debug: if non zero, print debugging info to stderr
             max_nn_length: The maximum sequence length for using the nearest
-                neighbor model (as implemented in oligotm.  For
+                neighbor model (as implemented in oligotm), at most 36.  For
                 sequences longer than this, `seqtm` uses the "GC%" formula
                 implemented in long_seq_tm.  Use only when calling the
                 :meth:`_ThermoAnalysis.calc_tm` method
@@ -520,29 +495,6 @@ cdef class _ThermoAnalysis:
         self.formamide_conc = formamide_conc
         self.annealing_temp_c = annealing_temp_c
 
-        self.global_settings_data = NULL
-        self.sequence_args_data = NULL
-        self._parse_warning = ''
-
-    def __dealloc__(self):
-        '''Cleanup memory for design data structures
-
-        '''
-        if self.global_settings_data != NULL:
-            # Free memory for previous global settings
-            _destroy_global_settings(
-                <p3_global_settings*> self.global_settings_data
-            )
-            self.global_settings_data = NULL
-
-        if self.sequence_args_data != NULL:
-            # Free memory for previous seq args
-            destroy_seq_args(
-                <seq_args_t*> self.sequence_args_data
-            )
-            self.sequence_args_data = NULL
-
-
     # ~~~~~~~~~~~~~~~~~~~~~~ Property getters / setters ~~~~~~~~~~~~~~~~~~~~~ #
     @property
     def mv_conc(self) -> float:
@@ -601,6 +553,22 @@ cdef class _ThermoAnalysis:
             self.thalargs.maxLoop = value
         else:
             raise ValueError(f'max_loop must be less than 31, received {value}')
+
+    @property
+    def max_nn_length(self) -> int:
+        ''' Maximum sequence length for the nearest-neighbor model. Primer3
+        supports at most 36 bases.
+        '''
+        return self._max_nn_length
+
+    @max_nn_length.setter
+    def max_nn_length(self, value: int):
+        if value > _MAX_NN_LENGTH:
+            raise ValueError(
+                f'max_nn_length must be at most {_MAX_NN_LENGTH}, '
+                f'received {value}'
+            )
+        self._max_nn_length = value
 
     @property
     def tm_method(self) -> str:
@@ -668,7 +636,8 @@ cdef class _ThermoAnalysis:
             annealing_temp_c: Actual annealing temperature of the PCR reaction
                 in (C)
             temp_c: Simulation temperature for dG (Celsius)
-            max_nn_length: Maximum length for nearest-neighbor calcs
+            max_nn_length: Maximum length for nearest-neighbor calcs, at
+                most 36
             tm_method: Tm calculation method (breslauer, santalucia or
                 santalucia_2004)
             salt_corrections_method: Salt correction method (schildkraut, owczarzy,
@@ -719,7 +688,7 @@ cdef class _ThermoAnalysis:
             # Copied, because other threads can change `self` while the GIL is
             # released
             p3_thal_args_t targs = self.thalargs
-            thal_results* thalres = <thal_results*> &tr_obj.thalres
+            thal_results res
             int emode = self.eval_mode
 
         targs.type = alignment_type
@@ -736,19 +705,25 @@ cdef class _ThermoAnalysis:
                 <const unsigned char*> s2,
                 <const thal_args*> &targs,
                 <const thal_mode> emode,
-                thalres,
+                &res,
             )
+        memcpy(tr_obj.thalres.msg, res.msg, sizeof(res.msg))
+        tr_obj.thalres.temp = res.temp
+        tr_obj.thalres.dg = res.dg
+        tr_obj.thalres.ds = res.ds
+        tr_obj.thalres.dh = res.dh
+        tr_obj.thalres.align_end_1 = res.align_end_1
+        tr_obj.thalres.align_end_2 = res.align_end_2
         # `sec_struct` is allocated by thal() and NULL without a structure
         try:
             if output_structure:
                 tr_obj.ascii_structure = ''
-                if thalres.sec_struct != NULL:
+                if res.sec_struct != NULL:
                     tr_obj.ascii_structure = _unescape_drawing(
-                        thalres.sec_struct.decode('utf8'),
+                        res.sec_struct.decode('utf8'),
                     )
         finally:
-            free(thalres.sec_struct)
-            thalres.sec_struct = NULL
+            free(res.sec_struct)
         return tr_obj
 
     cdef inline ThermoResult calc_heterodimer_c(
@@ -1038,7 +1013,7 @@ cdef class _ThermoAnalysis:
             double dmso_conc = self.dmso_conc
             double dmso_fact = self.dmso_fact
             double formamide_conc = self.formamide_conc
-            int max_nn_length = self.max_nn_length
+            int max_nn_length = self._max_nn_length
             int tmmeth = self._tm_method
             int salt_correction_method = self._salt_correction_method
             double annealing_temp_c = self.annealing_temp_c
@@ -1118,162 +1093,6 @@ cdef class _ThermoAnalysis:
             'salt_correction_method': self.salt_correction_method
         }
 
-    def _set_globals_and_seq_args(
-            self,
-            global_args: dict[str, Any],
-            seq_args: Optional[dict[str, Any]],
-            misprime_lib: Optional[dict[str, Any]] = None,
-            mishyb_lib: Optional[dict[str, Any]] = None,
-    ) -> None:
-        '''
-        Sets the Primer3 global settings and sequence settings from a Python
-        dictionaries containing `key: value` pairs that correspond to the
-        documented Primer3 global and sequence argument parameters.
-        Also accepts a mispriming or mishybridization library organized as
-        ``seq_name``:``seq_value`` key:value pairs.
-
-        Args:
-            global_args: Primer3 global args as per Primer3 docs
-            seq_args: Primer3 sequence/design args as per Primer3 docs
-            misprime_lib: `Sequence name: sequence` dictionary for mispriming
-                checks.
-            mishyb_lib: `Sequence name: sequence` dictionary for
-                mishybridization checks.
-
-        Raises:
-            :class:`OSError`: Could not allocate memory
-
-        '''
-        cdef:
-            seq_lib* mp_lib = NULL
-            seq_lib* mh_lib = NULL
-            char* arg_input_buffer = NULL
-            p3_global_settings* global_settings_data = NULL
-            seq_args_t* sequence_args_data = NULL
-
-        # A design requires a sequence-args struct. If seq_args is empty/None
-        # the struct is never allocated and a NULL seq_args_t* would be passed
-        # to read_boulder_record / choose_primers (NULL deref in the C core).
-        if not seq_args:
-            raise ValueError(
-                'seq_args must be a non-empty dict '
-                '(a primer design requires at least a SEQUENCE_TEMPLATE)'
-            )
-
-        if self.sequence_args_data != NULL:
-            # Free memory for previous seq args
-            destroy_seq_args(
-                <seq_args_t*> self.sequence_args_data
-            )
-            self.sequence_args_data = NULL
-
-        if seq_args:
-            self.sequence_args_data = <void*> create_seq_arg()
-
-            if self.sequence_args_data == NULL:
-                raise OSError('Could not allocate memory for seq_arg')
-
-            # Merge into a new dict; do NOT mutate the caller's global_args
-            # (a design call must not pollute the user's dict with the
-            # sequence tags, which would then leak into a subsequent call).
-            combined_args = {**global_args, **seq_args}
-        else:
-            combined_args = global_args
-
-        global_arg_bytes = argdefaults.format_boulder_io(combined_args)
-        arg_input_buffer = global_arg_bytes
-        if arg_input_buffer == NULL:
-            raise ValueError(global_arg_bytes)
-
-        if self.global_settings_data != NULL:
-            # Free memory for previous global settings
-            _destroy_global_settings(
-                <p3_global_settings*> self.global_settings_data
-            )
-            self.global_settings_data = NULL
-
-        # Allocate memory for global settings
-        self.global_settings_data = <void*> p3_create_global_settings()
-        if self.global_settings_data == NULL:
-            raise OSError('Could not allocate memory for p3 globals')
-
-        kmer_lists_path = combined_args.get('PRIMER_MASK_KMERLIST_PATH', '')
-        if kmer_lists_path:
-            # A relative path that does not exist here may be relative to
-            # the Primer3 source directory, as in the Primer3 test inputs
-            if not op.isdir(kmer_lists_path):
-                kmer_lists_path = op.join(
-                    argdefaults.LIBPRIMER3_DIR,
-                    kmer_lists_path,
-                )
-            if not op.isdir(kmer_lists_path):
-                raise ValueError(
-                    f'PRIMER_MASK_KMERLIST_PATH: path {kmer_lists_path} '
-                    'not found'
-                )
-
-        try:
-            self._parse_warning = pdh_wrap_set_seq_args_globals(
-                <p3_global_settings*> self.global_settings_data,
-                <seq_args_t*> self.sequence_args_data,
-                kmer_lists_path,
-                arg_input_buffer,
-            )
-        except BaseException:
-            _destroy_global_settings(
-                <p3_global_settings*> self.global_settings_data
-            )
-            self.global_settings_data = NULL
-            if seq_args:
-                destroy_seq_args(
-                    <seq_args_t*> self.sequence_args_data
-                )
-                self.sequence_args_data = NULL
-            raise
-
-        # NOTE: This check is super important to prevent errors in edge cases
-        if self.global_settings_data == NULL or self.sequence_args_data == NULL:
-            raise ValueError(
-                'Error setting Primer3 global args and sequence args\n'
-                f'seq_args {seq_args}\n\n'
-                f'global_args {global_args}\n\n'
-            )
-
-        try:
-            global_settings_data = <p3_global_settings*> self.global_settings_data
-
-            # The settings own the libraries. A library that was read from the
-            # file in PRIMER_MISPRIMING_LIBRARY or
-            # PRIMER_INTERNAL_MISHYB_LIBRARY is replaced.
-            if misprime_lib:
-                mp_lib = pdh_create_seq_lib(
-                    misprime_lib, b'mispriming library',
-                )
-                destroy_seq_lib(global_settings_data[0].p_args.repeat_lib)
-                global_settings_data[0].p_args.repeat_lib = mp_lib
-
-            if mishyb_lib:
-                mh_lib = pdh_create_seq_lib(
-                    mishyb_lib, b'internal oligo mishyb library',
-                )
-                destroy_seq_lib(global_settings_data[0].o_args.repeat_lib)
-                global_settings_data[0].o_args.repeat_lib = mh_lib
-
-        except (OSError, TypeError) as exc:
-            # Caught the exception, now raise a new one from the original
-            # post cleanup
-            _destroy_global_settings(
-                <p3_global_settings*> self.global_settings_data
-            )
-            self.global_settings_data = NULL
-            destroy_seq_args(
-                <seq_args_t*> self.sequence_args_data
-            )
-            self.sequence_args_data = NULL
-            raise OSError(
-                f'Error creating mispriming/mishybridization library: {exc}'
-            ) from exc
-
     def run_design(
             self,
             global_args: dict[str, Any],
@@ -1300,382 +1119,347 @@ cdef class _ThermoAnalysis:
         Returns:
             primer3 key value results dictionary
         '''
-        # Primer3 reads the tag from both dicts
-        loads_parameters = any(
-            isinstance(args, dict) and
-            args.get('PRIMER_THERMODYNAMIC_PARAMETERS_PATH')
-            for args in (global_args, seq_args)
-        )
+        # A new dict: the caller's global_args must not get the sequence tags
+        args = {**global_args, **seq_args} if seq_args else {}
+        if not args:
+            raise ValueError(
+                'seq_args must be a non-empty dict '
+                '(a primer design requires at least a SEQUENCE_TEMPLATE)'
+            )
+        # The parameter tables and the path of the k-mer lists belong to the
+        # process, so a design that uses them must run alone
+        loads_parameters = bool(args.get('PRIMER_THERMODYNAMIC_PARAMETERS_PATH'))
+        masks_template = f"{args.get('PRIMER_MASK_TEMPLATE', '')}" not in ('', '0')
+        if loads_parameters or masks_template:
+            # Designs in other threads wait for the lock of the condition
+            with _DESIGNS_CHANGED:
+                _DESIGNS_CHANGED.wait_for(lambda: not _RUNNING_DESIGNS)
+                try:
+                    return _run_design(args, misprime_lib, mishyb_lib)
+                finally:
+                    # Otherwise all later calculations would use the tables of
+                    # this design. Not safe while other threads run
+                    # calculations with the `calc_*` methods.
+                    if loads_parameters:
+                        thal_restore_default_values()
+        design = object()
+        with _DESIGNS_CHANGED:
+            _RUNNING_DESIGNS.add(design)
         try:
-            return self._run_design(
-                global_args=global_args,
-                seq_args=seq_args,
-                misprime_lib=misprime_lib,
-                mishyb_lib=mishyb_lib,
-            )
+            return _run_design(args, misprime_lib, mishyb_lib)
         finally:
-            # The parameter tables belong to the process, so without this all
-            # later calculations would use the tables of this design. Not
-            # safe while other threads run thermodynamic calculations.
-            if loads_parameters:
-                thal_restore_default_values()
-
-    def _run_design(
-            self,
-            global_args: dict[str, Any],
-            seq_args: Optional[dict[str, Any]],
-            misprime_lib: Optional[dict[str, Any]],
-            mishyb_lib: Optional[dict[str, Any]],
-    ) -> dict[str, Any]:
-        '''Implementation of :meth:`run_design`'''
-        cdef:
-            p3retval* retval = NULL
-
-        results_dict: dict = {}
-
-        self._set_globals_and_seq_args(
-            seq_args=seq_args,
-            global_args=global_args,
-            misprime_lib=misprime_lib,
-            mishyb_lib=mishyb_lib,
-        )
-
-        retval = choose_primers(
-            <p3_global_settings*> self.global_settings_data,
-            <seq_args_t*> self.sequence_args_data,
-        )
-
-        if retval == NULL:
-            raise ValueError('Issue choosing primers')
-        try:
-            results_dict = pdh_design_output_to_dict(
-                <p3_global_settings*> self.global_settings_data,
-                <seq_args_t*> self.sequence_args_data,
-                retval,
-                self._parse_warning,
-            )
-        finally:
-            destroy_secondary_structures(
-                <p3_global_settings*> self.global_settings_data,
-                retval,
-            )
-            destroy_p3retval(retval)
-            retval = NULL
-            destroy_dpal_thal_arg_holder()
-        return results_dict
+            with _DESIGNS_CHANGED:
+                _RUNNING_DESIGNS.remove(design)
+                _DESIGNS_CHANGED.notify_all()
 
 
-cdef str _take_message(pr_append_str *message):
-    '''Return the text of ``message`` and free it'''
-    cdef str text = ''
-    if message[0].data != NULL:
-        text = message[0].data.decode('utf8')
-    destroy_pr_append_str_data(message)
-    return text
+# The designs that run at the moment in all threads, see `run_design`
+_RUNNING_DESIGNS: set = set()
+_DESIGNS_CHANGED = threading.Condition()
+
+# These arguments are not passed to Primer3: with P3_FILE_FLAG it would write
+# files to the working directory
+_IGNORED_TAGS = frozenset(['P3_FILE_FLAG'])
 
 
-cdef str pdh_wrap_set_seq_args_globals(
-        p3_global_settings* global_settings_data,
-        seq_args_t* sequence_args_data,
-        object kmer_lists_dir,
-        const char* in_buffer,
-):
+def _design_tags(
+        args: dict[str, Any],
+        misprime_lib: Optional[dict[str, Any]],
+        mishyb_lib: Optional[dict[str, Any]],
+) -> list[tuple[bytes, bytes]]:
     '''
-    Parses the Boulder-IO record in ``in_buffer`` into the global settings and
-    the sequence arguments, and loads the k-mer lists if the template is masked.
-
     Args:
-        global_settings_data: pointer to p3_global_settings data structure
-        sequence_args_data: pointer to seq_args data structure
-        kmer_lists_dir: string path to kmer list directory
-        in_buffer: Boulder-IO record
+        args: Primer3 global and sequence args
+        misprime_lib: library that replaces the file in
+            PRIMER_MISPRIMING_LIBRARY
+        mishyb_lib: library that replaces the file in
+            PRIMER_INTERNAL_MISHYB_LIBRARY
 
     Returns:
-        Warnings from parsing, or an empty string
+        tags and values to set in the Primer3 record
 
     Raises:
-        ValueError: Error parsing the data
+        ValueError: a value cannot be converted
+
+    '''
+    ignored = set(_IGNORED_TAGS)
+    if misprime_lib:
+        ignored.add('PRIMER_MISPRIMING_LIBRARY')
+    if mishyb_lib:
+        ignored.add('PRIMER_INTERNAL_MISHYB_LIBRARY')
+    if not args.get('PRIMER_THERMODYNAMIC_PARAMETERS_PATH'):
+        # An empty path resets the tables, which other threads may be using.
+        # They are the built-in tables already.
+        ignored.add('PRIMER_THERMODYNAMIC_PARAMETERS_PATH')
+    # Primer3 keeps the path of an earlier design; an empty value resets it
+    args = {'PRIMER_MASK_KMERLIST_PATH': '', **args}
+    return [
+        (_bytes(tag), _bytes(value))
+        for tag, value in argdefaults.boulder_items(args)
+        if tag not in ignored
+    ]
+
+
+cdef object _add_library(
+        p3_record_state* rec,
+        const char* tag,
+        object seq_dict,
+        const pr_append_str* error,
+):
+    '''
+    Adds a library of sequences for mispriming checks to the record
+
+    Args:
+        rec: Primer3 record
+        tag: PRIMER_MISPRIMING_LIBRARY or PRIMER_INTERNAL_MISHYB_LIBRARY
+        seq_dict: Sequence dictionary in the format <seq name: sequence>
+        error: message of the record's errors
+
+    Raises:
+        OSError: a name or sequence has the wrong type or is not valid
+        MemoryError: Primer3 ran out of memory
+
+    '''
+    cdef int status = p3_init_library(rec, tag)
+    for name, seq in seq_dict.items():
+        if status != P3_EXIT_OK:
+            break
+        if not isinstance(name, (str, bytes)) or not isinstance(
+            seq, (str, bytes),
+        ):
+            raise OSError(
+                'Error creating mispriming/mishybridization library: names '
+                'and sequences must be str or bytes'
+            )
+        name_b = _bytes(name)
+        seq_b = _bytes(seq)
+        status = p3_add_library_sequence(rec, tag, name_b, seq_b)
+    if status == P3_EXIT_OUT_OF_MEMORY:
+        raise MemoryError('Primer3 ran out of memory')
+    if status != P3_EXIT_OK:
+        message = ''
+        if error.data != NULL:
+            message = error.data.decode('utf8', 'replace')
+        raise OSError(
+            f'Error creating mispriming/mishybridization library: {message}'
+        )
+
+
+def _run_design(
+        args: dict[str, Any],
+        misprime_lib: Optional[dict[str, Any]],
+        mishyb_lib: Optional[dict[str, Any]],
+) -> dict[str, Any]:
+    '''Implementation of :meth:`_ThermoAnalysis.run_design`
+
+    Args:
+        args: Primer3 global and sequence args
+        misprime_lib: `Sequence name: sequence` dictionary for mispriming
+            checks.
+        mishyb_lib: `Sequence name: sequence` dictionary for
+            mishybridization checks.
+
+    Returns:
+        primer3 key value results dictionary
+
+    Raises:
+        ValueError: an argument is not valid
+        OSError: Primer3 reports another error
+        RuntimeError: Primer3 reports an error in its own code
         MemoryError: Primer3 ran out of memory
 
     '''
     cdef:
-        int strict_tags = 0
-        int echo_output = 0
-        const char* next_record = in_buffer
+        p3_global_settings* pa = NULL
+        seq_args_t* sa = NULL
+        p3_record_state* rec = NULL
+        p3retval* retval = NULL
+        pr_append_str fatal_err
+        pr_append_str nonfatal_err
 
-        read_boulder_record_results read_boulder_record_res
-        pr_append_str fatal_parse_err
-        pr_append_str nonfatal_parse_err
-        pr_append_str warnings
+    tags = _design_tags(args, misprime_lib, mishyb_lib)
 
-    global kmer_lists_path
-    cdef int found
-
-    # The defaults of primer3_core
-    read_boulder_record_res.explain_flag = 1
-    read_boulder_record_res.file_flag = 0
-
-    init_pr_append_str(&fatal_parse_err)
-    init_pr_append_str(&nonfatal_parse_err)
-    init_pr_append_str(&warnings)
-
-    found = read_boulder_record_from_string(
-        &next_record,
-        &strict_tags,
-        echo_output,
-        p3_file_type.all_parameters,
-        global_settings_data,
-        sequence_args_data,
-        &fatal_parse_err,
-        &nonfatal_parse_err,
-        &warnings,
-        &read_boulder_record_res,
-    )
-
+    init_pr_append_str(&fatal_err)
+    init_pr_append_str(&nonfatal_err)
     try:
-        # The path is read from the arguments in Python; the library keeps a
-        # copy for later records, which are not used here
-        if kmer_lists_path != NULL:
-            free(kmer_lists_path)
-            kmer_lists_path = NULL
-        if found == P3_READ_OUT_OF_MEMORY:
-            raise MemoryError('Primer3 ran out of memory reading the arguments')
-
-        # 2 evaluates all oligos, see the Primer3 manual
-        p3_set_gs_primer_explain_flag(
-            global_settings_data,
-            read_boulder_record_res.explain_flag,
-        )
-
-        # NOTE: This repeats the masking setup of primer3_boulder_main.c,
-        # which is not part of the library. The masking direction is set by
-        # the library.
-        missing_kmer_lists = (
-            global_settings_data[0].mask_template == 1 and
-            not kmer_lists_dir
-        )
-        if global_settings_data[0].mask_template == 1 and kmer_lists_dir:
-            global_settings_data[0].mp.window_size = DEFAULT_WORD_LEN_2
-            if global_settings_data[0].masking_parameters_changed == 1:
-                delete_formula_parameters(
-                    global_settings_data[0].mp.fp,
-                    global_settings_data[0].mp.nlists,
-                )
-                kmer_lists_dir_b = _bytes(kmer_lists_dir)
-                global_settings_data[0].mp.fp = (
-                    create_default_formula_parameters(
-                        global_settings_data[0].mp.list_prefix,
-                        kmer_lists_dir_b,
-                        &fatal_parse_err,
-                    )
-                )
-                global_settings_data[0].masking_parameters_changed = 0
+        pa = p3_create_global_settings()
+        sa = create_seq_arg()
+        if pa != NULL and sa != NULL:
+            rec = p3_begin_record(pa, sa, &fatal_err, &nonfatal_err)
+        if rec == NULL:
+            raise MemoryError('Primer3 ran out of memory')
+        if misprime_lib:
+            _add_library(
+                rec, b'PRIMER_MISPRIMING_LIBRARY', misprime_lib, &fatal_err,
+            )
+        if mishyb_lib:
+            _add_library(
+                rec, b'PRIMER_INTERNAL_MISHYB_LIBRARY', mishyb_lib, &fatal_err,
+            )
+        for tag, value in tags:
+            # As in primer3_core, unknown tags are ignored. Errors are in the
+            # result of p3_run_record(), as is a lack of memory.
+            p3_set_tag(rec, tag, value)
+        with nogil:
+            retval = p3_run_record(rec)
+        if retval == NULL:
+            raise MemoryError('Primer3 ran out of memory')
+        return _design_output_to_dict(pa, sa, retval)
     finally:
-        warning = _take_message(&warnings)
-        nonfatal_error = _take_message(&nonfatal_parse_err)
-        fatal_error = _take_message(&fatal_parse_err)
-    if nonfatal_error or fatal_error:
-        raise ValueError(
-            '; '.join(filter(None, (nonfatal_error, fatal_error))),
-        )
-    if missing_kmer_lists:
-        raise ValueError(
-            'masking template chosen, but path to '
-            'PRIMER_MASK_KMERLIST_PATH not specified'
-        )
-    return warning
+        destroy_p3retval(retval)
+        p3_destroy_record(rec)
+        destroy_seq_args(sa)
+        p3_destroy_global_settings(pa)
+        destroy_pr_append_str_data(&fatal_err)
+        destroy_pr_append_str_data(&nonfatal_err)
+        destroy_dpal_thal_arg_holder()
 
 
-cdef inline seq_lib* pdh_create_seq_lib(
-        object seq_dict,
-        const char* errfrag,
-) except NULL:
-    '''
-    Generates a library of sequences for mispriming checks.
-    Input is a Python dictionary with <seq name: sequence> key value
-    pairs. Returns NULL and sets the Python error string on failure.
+cdef class _DesignOutput:
+    '''Collects the output of one design
 
-    Args:
-        seq_dict: Sequence disctionary in the format <seq name: sequence>
-        errfrag: name of the library in warnings
-
-    Returns:
-        pointer to a generated seq_lib
-
-    Raises:
-        OSError: Could not allocate memory for seq_lib
-        TypeError: Cannot add seq name with non-Unicode/Bytes type to seq_lib
-        OSError: primer3 internal error
+    Attributes:
+        tags: values of the Primer3 output tags
+        oligos: for each kind of oligo, such as ``PRIMER_LEFT``, a list with
+            one dictionary per returned oligo
+        exc: exception raised in a callback, which cannot pass through the C
+            code
 
     '''
-
     cdef:
-        seq_lib* sl = NULL
-        char* seq_name_c = NULL
-        char* seq_c = NULL
-        int status = 0
+        dict tags
+        dict oligos
+        object exc
 
-    sl = create_empty_seq_lib()
-    if sl == NULL:
-        raise OSError('Could not allocate memory for seq_lib')
-
-    for seq_name_str, seq_str in seq_dict.items():
-        if isinstance(seq_name_str, str):
-            seq_name_b = seq_name_str.encode('utf8')
-            seq_name_c = seq_name_b
-        elif isinstance(seq_name_str, bytes):
-            seq_name_c = seq_name_str
-        else:
-            destroy_seq_lib(sl)
-            raise TypeError(
-                'Cannot add seq name with non-Unicode/Bytes type to seq_lib',
-            )
-
-        if isinstance(seq_str, str):
-            seq_b = seq_str.encode('utf8')
-            seq_c = seq_b
-        elif isinstance(seq_str, bytes):
-            seq_c = seq_str
-        else:
-            destroy_seq_lib(sl)
-            raise TypeError(
-                'Cannot add seq with non-Unicode/Bytes type to seq_lib',
-            )
-
-        status = add_seq_to_seq_lib(sl, seq_c, seq_name_c, errfrag)
-        if status != 0:
-            reason = 'out of memory'
-            if status > 0:
-                reason = (<bytes> sl.error.data).decode('utf8')
-            destroy_seq_lib(sl)
-            raise OSError(
-                f'Could not add sequence {seq_name_str!r} to the seq_lib: '
-                f'{reason}'
-            )
-    if reverse_complement_seq_lib(sl) != 0:
-        destroy_seq_lib(sl)
-        raise OSError('Could not allocate memory for seq_lib')
-
-    return sl
+    def __cinit__(self):
+        self.tags = {}
+        self.oligos = {
+            f'PRIMER_{kind}': [] for kind in ('PAIR', 'LEFT', 'RIGHT', 'INTERNAL')
+        }
+        self.exc = None
 
 
-cdef int _collect_output(
-        void* ctx,
-        const char* tag,
-        const p3_output_value* value,
+cdef int _store(
+        void* context,
+        const char* group,
+        int number,
+        const char* field,
+        object value,
 ) noexcept:
     '''
-    `p3_output_fn` callback: adds one output tag to the dictionary in the list
-    ``ctx``. An exception cannot pass through the C code, so it is appended to
-    the list and the output stopped.
+    Adds one output tag, such as ``PRIMER_LEFT_0_TM``, to the output
 
     Args:
-        ctx: list of the output dictionary and the exceptions
-        tag: output tag
-        value: typed value of the tag
+        context: _DesignOutput
+        group: first part of the tag, such as ``PRIMER_LEFT``
+        number: number of the oligo, or P3_NO_NUMBER
+        field: last part of the tag, empty for the position of the oligo
+        value: value of the tag
 
     Returns:
         0 to continue the output, 1 to stop it
 
     '''
-    collector = <list> ctx
+    output = <_DesignOutput> context
     try:
-        if value.type == p3_output_value_type.p3_value_string:
-            py_value = value.string.decode('utf8')
-        elif value.type == p3_output_value_type.p3_value_int:
-            py_value = value.integer[0]
-        elif value.type == p3_output_value_type.p3_value_int_pair:
-            py_value = [value.integer[0], value.integer[1]]
-        elif value.type == p3_output_value_type.p3_value_double:
-            py_value = value.number
-        elif value.type == p3_output_value_type.p3_value_double_string:
-            py_value = (value.number, value.string.decode('utf8'))
-        else:
-            raise ValueError(f'Unknown type of output value: {value.type}')
-        collector[0][tag.decode('utf8')] = py_value
+        tag = group.decode('utf8')
+        if number != P3_NO_NUMBER:
+            name = field.decode('utf8')
+            oligos = output.oligos[tag]
+            while len(oligos) <= number:
+                oligos.append({})
+            oligos[number][name or 'COORDS'] = value
+            tag = f'{tag}_{number}_{name}' if name else f'{tag}_{number}'
+        output.tags[tag] = value
     except BaseException as exc:
-        collector.append(exc)
+        output.exc = exc
         return 1
     return 0
 
 
-# Splits for example PRIMER_LEFT_0_TM into LEFT, 0 and TM. The tag with the
-# position, PRIMER_LEFT_0, has no last part.
-_OLIGO_TAG_RE = re.compile(
-    r'PRIMER_(PAIR|LEFT|RIGHT|INTERNAL)_([0-9]+)(?:_(.+))?',
-)
+# The callbacks of `p3_output_tags`, one for each type of value
+cdef int _store_text(
+        void* context, const char* group, int number, const char* field,
+        const char* text,
+) noexcept:
+    return _store(context, group, number, field, text.decode('utf8', 'replace'))
 
 
-def _add_oligo_lists(output_dict: dict[str, Any]) -> None:
-    '''
-    Adds the lists ``PRIMER_PAIR``, ``PRIMER_LEFT``, ``PRIMER_RIGHT`` and
-    ``PRIMER_INTERNAL``, which hold one dictionary per returned pair or oligo,
-    to ``output_dict``
-
-    Args:
-        output_dict: design output keyed by the Primer3 output tags
-
-    '''
-    lists = {
-        kind: [{} for _ in range(output_dict[f'PRIMER_{kind}_NUM_RETURNED'])]
-        for kind in ('PAIR', 'LEFT', 'RIGHT', 'INTERNAL')
-    }
-    for tag, value in output_dict.items():
-        match = _OLIGO_TAG_RE.fullmatch(tag)
-        if match:
-            kind, idx, name = match.groups()
-            lists[kind][int(idx)][name or 'COORDS'] = value
-    for kind, oligos in lists.items():
-        output_dict[f'PRIMER_{kind}'] = oligos
+cdef int _store_integer(
+        void* context, const char* group, int number, const char* field,
+        int value,
+) noexcept:
+    return _store(context, group, number, field, value)
 
 
-cdef object pdh_design_output_to_dict(
-        const p3_global_settings* global_settings_data,
-        const seq_args_t* sequence_args_data,
-        const p3retval *retval,
-        str parse_warning,
+cdef int _store_number(
+        void* context, const char* group, int number, const char* field,
+        double value,
+) noexcept:
+    return _store(context, group, number, field, value)
+
+
+cdef int _store_position(
+        void* context, const char* group, int number, const char* field,
+        int start, int length,
+) noexcept:
+    return _store(context, group, number, field, [start, length])
+
+
+cdef int _store_library_hit(
+        void* context, const char* group, int number, const char* field,
+        double score, const char* name,
+) noexcept:
+    return _store(
+        context, group, number, field, (score, name.decode('utf8', 'replace')),
+    )
+
+
+cdef dict _design_output_to_dict(
+        const p3_global_settings* pa,
+        const seq_args_t* sa,
+        const p3retval* retval,
 ):
     '''
     Args:
-        global_settings_data: primer3 p3_global_settings data pointer
-        sequence_args_data: primer3 design seq_args_t data pointer
-        retval: primer3 design return value pointer
-        parse_warning: warnings from parsing the arguments
+        pa: primer3 global settings
+        sa: primer3 sequence args
+        retval: primer3 design result
 
     Returns:
         converted Python dictionary of design output created from the ``retval``
         data
 
     Raises:
-        OSError: memory issue, or an error reported by Primer3
+        see :func:`_run_design`
 
     '''
-    cdef int status
-    output_dict: dict[str, Any] = {}
-    collector = [output_dict]
+    cdef:
+        int status
+        p3_output_functions functions
+        _DesignOutput output = _DesignOutput()
 
-    status = p3_output_record(
-        global_settings_data,
-        sequence_args_data,
-        retval,
-        global_settings_data[0].explain_flag,
-        _collect_output,
-        <void*> collector,
-    )
-    if len(collector) > 1:
-        raise collector[1]
-    if status != 0:
-        raise OSError('Primer3 ran out of memory.')
-    if 'PRIMER_ERROR' in output_dict:
-        raise OSError(output_dict['PRIMER_ERROR'])
+    functions.text = _store_text
+    functions.integer = _store_integer
+    functions.number = _store_number
+    functions.position = _store_position
+    functions.library_hit = _store_library_hit
 
-    if parse_warning:
-        # As in primer3_core, the warnings from parsing come first
-        output_dict['PRIMER_WARNING'] = '; '.join(
-            filter(None, [parse_warning, output_dict.get('PRIMER_WARNING')]),
-        )
-    _add_oligo_lists(output_dict)
-    return output_dict
+    status = p3_output_tags(pa, sa, retval, &functions, <void*> output)
+    if output.exc is not None:
+        raise output.exc
+    if status == P3_EXIT_OUT_OF_MEMORY:
+        raise MemoryError('Primer3 ran out of memory')
+    if 'PRIMER_ERROR' in output.tags:
+        error = output.tags['PRIMER_ERROR']
+        if p3_get_rv_error_code(retval) == P3_EXIT_PROGRAM_ERROR:
+            raise RuntimeError(error)
+        # `tag_error`: Primer3 found the error before the design
+        raise ValueError(error) if retval.tag_error else OSError(error)
+    if status != P3_EXIT_OK:
+        raise RuntimeError(f'Primer3 output failed with status {status}')
+    output.tags.update(output.oligos)
+    return output.tags
 
 
 class Singleton(type):

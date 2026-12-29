@@ -3,15 +3,21 @@
 ## Unreleased
 
 - **Use Primer3 3.0 (in development) as a git submodule** in
-  `primer3/src/primer3` instead of a modified copy of v2.6.1. Clone with
-  `--recurse-submodules`, or run `git submodule update --init`.
+  `primer3/src/primer3`, without changes, instead of a modified copy of v2.6.1.
+  Clone with `--recurse-submodules`, or run `git submodule update --init`.
 - **Results change**, because Primer3 3.0 corrects thermodynamic parameters and
   the search for structures, and changes defaults. See "release 3.0.0" in
   `primer3/src/primer3/src/release_notes.txt`.
   - Values of `calc_hairpin`, `calc_homodimer`, `calc_heterodimer` and
     `calc_end_stability` change, and `design_primers` can pick other primers.
-    Nearly every sequence has a hairpin now, often with a low Tm. `calc_tm` is
-    not affected.
+    Nearly every sequence has a hairpin now, often with a low Tm.
+  - `calc_tm` changes for 37 to 60 bases only: `max_nn_length` is at most 36 now
+    (the default was 60), because Primer3 does not support the nearest-neighbor
+    model for longer sequences. They get the Tm of the GC formula, which was up
+    to about 4 °C different for random sequences. `max_nn_length` above 36
+    raises `ValueError`. For the nearest-neighbor Tm of up to 60 bases use
+    `calc_heterodimer(seq, reverse_complement(seq)).tm`, which gives the values
+    that `calc_tm` returned before with the default methods.
   - Defaults of `design_primers` that changed include `PRIMER_LIBERAL_BASE`
     (unknown bases in the template give a warning instead of an error),
     `PRIMER_MAX_END_STABILITY`, the template mispriming limits, the 3' distance
@@ -54,6 +60,12 @@
   calculations.
 - `tm_method` accepts `santalucia_2004` (2), new in Primer3 3.0. Unknown integer
   values of `tm_method` and `salt_correction_method` raise `ValueError`.
+- `design_primers` releases the GIL, so designs in several threads run at the
+  same time. Designs with `PRIMER_THERMODYNAMIC_PARAMETERS_PATH` or template
+  masking use data of the whole process and run alone.
+- `design_primers` raises `ValueError` for errors that Primer3 finds in the
+  arguments before the design, `OSError` for other errors as before, and
+  `RuntimeError` for errors in Primer3's own code. `P3_FILE_FLAG` is ignored.
 - `calc_hairpin`, `calc_homodimer`, `calc_heterodimer`, `calc_end_stability`
   and `calc_tm` can run in several threads at the same time. The functions of
   `primer3.bindings` give each thread its own `ThermoAnalysis`, so calls in

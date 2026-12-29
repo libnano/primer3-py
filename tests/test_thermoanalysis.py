@@ -33,8 +33,9 @@ from typing import (
     Optional,
 )
 
-from primer3 import (
+from primer3 import (  # type: ignore
     bindings,
+    p3helpers,
     thermoanalysis,
 )
 
@@ -118,7 +119,7 @@ class TestLowLevelBindings(unittest.TestCase):
         # self.dmso_fact= 0.6
         # self.formamide_conc = 0.0
         # self.annealing_temp_c = -10.0  # see oligotm_main.c
-        # self.max_nn_length = 60
+        # self.max_nn_length = 36
 
     def check_drawing(self, res, seq1: str, seq2: Optional[str]) -> None:
         '''Check the drawing of a structure: the values in the first line and,
@@ -211,18 +212,14 @@ class TestLowLevelBindings(unittest.TestCase):
             thermoanalysis.ThermoAnalysis(salt_correction_method=7)
 
     def test_calc_tm_length_limit(self) -> None:
-        '''The nearest-neighbor model must be used up to ``max_nn_length``.
-        ``oligotm()`` accepts at most 36 bases, ``seqtm()`` uses its formula
-        up to ``nn_max_len``.
-        Expected values are from primer3-py 2.4.0.
+        '''The nearest-neighbor model must be used up to ``max_nn_length``,
+        which can be at most 36 as in Primer3, and the GC formula above.
         '''
         seq = 'ACGTTGCAAC' * 7
         for length, expected in (
             (36, 74.5084),
-            (37, 75.7228),
-            (45, 78.2185),
-            (60, 81.5530),
-            (61, 78.7873),  # GC formula
+            (37, 73.2973),  # GC formula
+            (61, 78.7873),
         ):
             self.assertAlmostEqual(
                 bindings.calc_tm(seq[:length]),
@@ -230,6 +227,35 @@ class TestLowLevelBindings(unittest.TestCase):
                 places=3,
                 msg=length,
             )
+        # A lower limit
+        self.assertNotAlmostEqual(
+            bindings.calc_tm(seq[:36], max_nn_length=35),
+            bindings.calc_tm(seq[:36]),
+            places=1,
+        )
+        with self.assertRaises(ValueError):
+            bindings.calc_tm(seq[:20], max_nn_length=37)
+        with self.assertRaises(ValueError):
+            thermoanalysis.ThermoAnalysis(max_nn_length=60)
+
+    def test_calc_tm_equals_duplex_tm(self) -> None:
+        '''The documentation recommends the duplex with the reverse complement
+        for the nearest-neighbor Tm of 37 to 60 bases. It must agree with
+        `calc_tm` where both work, and with the values of primer3-py 2.4.0,
+        whose `calc_tm` used the model up to 60 bases.
+        '''
+        rng = random.Random(189)
+        ta = thermoanalysis.ThermoAnalysis(dmso_conc=5.0, formamide_conc=0.8)
+        for length in range(15, 37):
+            seq = ''.join(rng.choice('ACGT') for _ in range(length))
+            duplex = ta.calc_heterodimer(seq, p3helpers.reverse_complement(seq))
+            self.assertAlmostEqual(ta.calc_tm(seq), duplex.tm, places=6)
+        for length, expected in ((37, 75.7228), (45, 78.2185), (60, 81.5530)):
+            seq = ('ACGTTGCAAC' * 6)[:length]
+            duplex = bindings.calc_heterodimer(
+                seq, p3helpers.reverse_complement(seq),
+            )
+            self.assertAlmostEqual(duplex.tm, expected, places=3)
 
     def test_calc_tm_owczarzy_length_term(self) -> None:
         '''The length-dependent term of the Owczarzy et al. (2008) Eq. 16
@@ -269,7 +295,7 @@ class TestLowLevelBindings(unittest.TestCase):
         n_checked = 0
         while n_checked < 300:
             seq = ''.join(
-                rng.choice('ACGT') for _ in range(rng.randint(8, 45))
+                rng.choice('ACGT') for _ in range(rng.randint(8, 36))
             )
             mv = rng.choice((0.0, 0.0, 10.0, 25.0, 50.0, 100.0))
             dv = rng.uniform(0.5, 20.0)
@@ -633,7 +659,7 @@ class TestLowLevelBindings(unittest.TestCase):
             'dna_conc': 52.0,
             'temp_c': 36.0,
             'max_loop': 31,
-            'max_nn_length': 61,
+            'max_nn_length': 35,
             'tm_method': 'santalucia',
             'salt_correction_method': 'santalucia',
         }

@@ -463,7 +463,8 @@ def calc_tm(
         annealing_temp_c: Actual annealing temperature of the PCR reaction
             in (C)
         temp_c: Simulation temperature for dG (Celsius)
-        max_nn_length: Maximum length for nearest-neighbor calcs
+        max_nn_length: Maximum length for nearest-neighbor calcs, at most 36.
+            Longer sequences use a formula based on the GC content.
         tm_method: Tm calculation method (breslauer, santalucia or
             santalucia_2004)
         salt_corrections_method: Salt correction method (schildkraut, owczarzy,
@@ -515,7 +516,8 @@ def calcTm(
         annealing_temp_c: Actual annealing temperature of the PCR reaction
             in (C)
         temp_c: Simulation temperature for dG (Celsius)
-        max_nn_length: Maximum length for nearest-neighbor calcs
+        max_nn_length: Maximum length for nearest-neighbor calcs, at most 36.
+            Longer sequences use a formula based on the GC content.
         tm_method: Tm calculation method (breslauer, santalucia or
             santalucia_2004)
         salt_corrections_method: Salt correction method (schildkraut, owczarzy,

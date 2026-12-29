@@ -25,14 +25,19 @@ NOTE: It's challenging to get a race condition to compromise thread safety
 as the thal() calls are very fast
 
 '''
+import os.path as op
 import random
+import shutil
 import sys
+import tempfile
 import threading
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from primer3 import (  # type: ignore
+    argdefaults,
     bindings,
     thermoanalysis,
 )
@@ -258,6 +263,59 @@ class TestThermoAnalysisInThread(unittest.TestCase):
         finally:
             sys.setswitchinterval(switch_interval)
         self.assertEqual(wrong, [])
+
+    def test_mixed_designs_in_threads(self):
+        '''Designs run at the same time in several threads. A design with its
+        own thermodynamic parameters, which belong to the process, must not
+        change the others, and errors must stay in their thread.
+        '''
+        rng = random.Random(191)
+        templates = [
+            ''.join(rng.choice('ACGT') for _ in range(400)) for _ in range(4)
+        ]
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            params_dir = op.join(tmp_dir, 'params', '')
+            shutil.copytree(
+                op.join(argdefaults.LIBPRIMER3_DIR, 'primer3_config'),
+                params_dir,
+            )
+            with open(op.join(params_dir, 'stack.dh')) as fd:
+                values = fd.read()
+            with open(op.join(params_dir, 'stack.dh'), 'w') as fd:
+                fd.write(values.replace('-9800', '-5000'))
+
+            jobs = []
+            for template in templates:
+                seq_args = {'SEQUENCE_TEMPLATE': template}
+                lib = {'repeat': template[100:160]}
+                jobs += [
+                    (seq_args, {}, None),
+                    (seq_args, {}, lib),
+                    (seq_args, {'PRIMER_NUM_RETURN': 'x'}, None),
+                    (seq_args, {'PRIMER_MIN_SIZE': 30}, None),
+                    (
+                        seq_args,
+                        {'PRIMER_THERMODYNAMIC_PARAMETERS_PATH': params_dir},
+                        None,
+                    ),
+                ]
+
+            def _design(job):
+                try:
+                    return bindings.design_primers(*job)
+                except (OSError, ValueError) as exc:
+                    return type(exc), str(exc)
+
+            expected = [_design(job) for job in jobs]
+            for i in range(0, len(jobs), 5):
+                plain, library, bad_tag, bad_args, params = expected[i:i + 5]
+                self.assertNotEqual(plain, library)
+                self.assertNotEqual(plain, params)
+                self.assertIs(bad_tag[0], ValueError)
+                self.assertIs(bad_args[0], OSError)
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                results = list(pool.map(_design, jobs * 5))
+        self.assertEqual(results, expected * 5)
 
     def test_primer_design_thread_safety(self):
         '''Test primer design (`run_design`) for thread safety

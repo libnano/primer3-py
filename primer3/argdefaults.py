@@ -45,7 +45,7 @@ class Primer3PyArguments:
     output_structure: bool = False
     salt_corrections_method: str = 'santalucia'
     salt_corrections_method_int: int = 1
-    max_nn_length: int = 60
+    max_nn_length: int = 36
     tm_method: str = 'santalucia'
     tm_method_int: int = 1
     temp_only: int = 0
@@ -294,6 +294,30 @@ def unwrap(k: str, v: str) -> tuple[str, Any]:
 
 
 # ~~~~~~~ RUDIMENTARY PRIMER3 MAIN WRAPPER (see Primer3 docs for args) ~~~~~~ #
+def boulder_items(p3_args: dict[str, Any]) -> list[tuple[str, str]]:
+    '''Convert argument dictionary to the tags and values of a boulder record
+
+    Args:
+        p3_args: primer3 arguments
+
+    Returns:
+        List of the tags with their values as strings. A tag that can show up
+        more than once has one item per value.
+
+    Raises:
+        ValueError: a value cannot be converted
+    '''
+    items = []
+    for k, v in p3_args.items():
+        try:
+            for value in (v if k in TAGS_APPEND else (v,)):
+                _, rv = wrap(k, value)
+                items.append((k, f'{rv}'))
+        except (ValueError, TypeError):
+            raise ValueError(f'transform error: {k} | {v} | {type(v)}')
+    return items
+
+
 def format_boulder_io(p3_args: dict[str, Any]) -> bytes:
     '''Convert argument dictionary to boulder formatted bytes
 
@@ -303,21 +327,8 @@ def format_boulder_io(p3_args: dict[str, Any]) -> bytes:
     Returns:
         Boulder formatted byte string
     '''
-    out_list = []
-    for k, v in p3_args.items():
-        try:
-            if k in TAGS_APPEND:
-                for subvalue in v:
-                    _, rv = wrap(k, subvalue)
-                    out_list.append(f'{k}={rv}\n')
-            else:
-                _, rv = wrap(k, v)
-                out_list.append(f'{k}={rv}\n')
-        except (ValueError, TypeError):
-            raise ValueError(f'transform error: {k} | {v} | {type(v)}')
-    out_list.append('=\n')
-    boulder_str = ''.join(out_list)
-    return boulder_str.encode('utf8')
+    lines = [f'{k}={v}\n' for k, v in boulder_items(p3_args)]
+    return ''.join([*lines, '=\n']).encode('utf8')
 
 
 def parse_boulder_io(boulder_bytes: bytes) -> dict[str, str]:
