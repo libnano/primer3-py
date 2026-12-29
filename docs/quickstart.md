@@ -105,6 +105,10 @@ To run thermodynamic calculations in parallel, create one `ThermoAnalysis`
 instance per thread. Do not share an instance between threads: its arguments
 could change while another thread is calculating.
 
+Do not run a design that sets `PRIMER_THERMODYNAMIC_PARAMETERS_PATH` while other
+threads use their own `ThermoAnalysis` instances: it replaces the thermodynamic
+parameters of the whole process.
+
 ## Primer design
 
 **Primer3-py** includes bindings for the Primer3 primer design pipeline. The
