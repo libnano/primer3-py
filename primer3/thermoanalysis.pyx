@@ -1185,16 +1185,7 @@ cdef class _ThermoAnalysis:
             local_dir = op.dirname(op.realpath(get_dunder_file()))
             libprimer3_dir = op.join(local_dir, 'src', 'libprimer3')
             if not op.isdir(kmer_lists_path):
-                if kmer_lists_path[0:2] == '../':
-                    kmer_lists_path = op.join(
-                        libprimer3_dir,
-                        kmer_lists_path[3:-1],
-                    )
-                else:
-                    kmer_lists_path = op.join(
-                        libprimer3_dir,
-                        kmer_lists_path,
-                    )
+                kmer_lists_path = op.join(libprimer3_dir, kmer_lists_path)
             if not op.isdir(kmer_lists_path):
                 raise ValueError(
                     f'PRIMER_MASK_KMERLIST_PATH: path {kmer_lists_path} '

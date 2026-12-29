@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+- **Stop shipping Amplicon3 in wheels.** The `amplicon3_core` program and the
+  `amplicontm.c` / `amplicontm.h` / `amplicontm_main.c` sources are GPL-3
+  licensed (derived from DECIPHER), while primer3-py is GPL-2.0-or-later, and
+  the bindings do not use them. They are no longer installed in wheels (the
+  sdist still contains the sources, which the Primer3 `make` build needs).
+- Build the bundled Primer3 programs (`primer3_core`, `ntthal`, ...) for the
+  target architecture when cross-compiling macOS wheels: `ARCHFLAGS` is now
+  passed to `make`, so x86_64 wheels built on arm64 runners no longer contain
+  arm64 programs.
+- Store `ThermoAnalysis.dmso_conc`, `dmso_fact`, `formamide_conc` and
+  `annealing_temp_c` as C `double` (as the Primer3 library takes them) instead
+  of 32-bit `float`, so values are no longer rounded to single precision (for
+  example `dmso_fact=0.6` was stored as `0.6000000238418579`).
+- Simplify the `PRIMER_THERMODYNAMIC_PARAMETERS_PATH` /
+  `PRIMER_MASK_KMERLIST_PATH` handling: the `./` and `../` prefix checks could
+  never match, so relative paths that are not existing directories are joined
+  to the bundled `libprimer3` directory as before.
+- Include `tests/thermo_standard_values.json` in the sdist so the test suite
+  runs from an unpacked source distribution.
+- Run the whole test suite, not just `tests/test_thermoanalysis.py`, against
+  each built wheel in the release workflow.
+
 ## Version 2.4.0 (October 21, 2026)
 
 - Backport bug fixes made to the Primer3 `main` branch after v2.6.1 onto the

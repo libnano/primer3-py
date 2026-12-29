@@ -38,6 +38,7 @@ This will create both wheel and source distribution in the dist/ directory.
 '''
 
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -98,7 +99,6 @@ LIBPRIMER3_C_FPS_FLEX = [
 ]
 
 LIBPRIMER3_H_FPS = [
-    rpath(pjoin(LIBPRIMER3_PATH, 'amplicontm.h')),
     rpath(pjoin(LIBPRIMER3_PATH, 'dpal.h')),
     rpath(pjoin(LIBPRIMER3_PATH, 'format_output.h')),
     rpath(pjoin(LIBPRIMER3_PATH, 'libprimer3.h')),
@@ -115,12 +115,10 @@ LIBPRIMER3_H_FPS = [
 ]
 
 LIBPRIMER3_C_EXTRA_FPS = [
-    rpath(pjoin(LIBPRIMER3_PATH, 'amplicontm.c')),
     rpath(pjoin(LIBPRIMER3_PATH, 'format_output.c')),
     rpath(pjoin(LIBPRIMER3_PATH, 'print_boulder.c')),
     rpath(pjoin(LIBPRIMER3_PATH, 'thal_parameters.c')),
 
-    rpath(pjoin(LIBPRIMER3_PATH, 'amplicontm_main.c')),
     rpath(pjoin(LIBPRIMER3_PATH, 'masker_main.c')),
     rpath(pjoin(LIBPRIMER3_PATH, 'long_seq_tm_test_main.c')),
     rpath(pjoin(LIBPRIMER3_PATH, 'oligotm_main.c')),
@@ -135,8 +133,9 @@ KLIB_H_FPS = [
     rpath(pjoin(KLIB_PATH, 'khash.h')),
 ]
 
+# Amplicon3 (`amplicon3_core`, `amplicontm.*`) is GPL-3 licensed (derived
+# from DECIPHER) and is not used by the bindings, so it is not installed.
 LIBPRIMER3_BINARIES = [
-    'amplicon3_core',
     'oligotm',
     'ntdpal',
     'ntthal',
@@ -194,8 +193,18 @@ def p3Build():
     '''
     Run `make clean && make` for libprimer3 in a platform-dependent manner
     '''
+    if WINDOWS_OS:
+        cmd = f'{MAKE_BIN} all TESTOPTS=--windows'
+    else:
+        cmd = MAKE_BIN
+        # When cross-compiling on macOS (e.g. cibuildwheel building x86_64
+        # wheels on an arm64 runner) ARCHFLAGS names the target arch(s);
+        # pass it to the compiler so the Primer3 programs match the wheel
+        archflags = os.environ.get('ARCHFLAGS', '').strip()
+        if sys.platform == 'darwin' and archflags:
+            cmd += f' CC={shlex.quote("gcc " + archflags)}'
     proc = subprocess.Popen(
-        f'{MAKE_BIN} all TESTOPTS=--windows' if WINDOWS_OS else f'{MAKE_BIN}',
+        cmd,
         shell=True,
         cwd=LIBPRIMER3_PATH,
     )
@@ -368,6 +377,9 @@ setup(
     packages=['primer3'],
     ext_modules=try_cythonize(cython_extensions),
     package_data={'primer3': PACKAGE_FPS},
+    # Keep the GPL-3 Amplicon3 sources out of wheels even though MANIFEST.in
+    # puts them in the sdist (needed there for the Primer3 `make` build)
+    exclude_package_data={'primer3': ['src/libprimer3/amplicontm*']},
     cmdclass={
         'install_lib': CustomInstallLib,
         'sdist': CustomSdist,
