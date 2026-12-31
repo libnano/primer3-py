@@ -11,6 +11,10 @@
   - Values of `calc_hairpin`, `calc_homodimer`, `calc_heterodimer` and
     `calc_end_stability` change, and `design_primers` can pick other primers.
     Nearly every sequence has a hairpin now, often with a low Tm.
+    Hairpin loops of more than 30 bases cost more entropy the longer they are;
+    all of them were treated as loops of 30 bases before.
+  - With `SEQUENCE_START_CODON_POSITION`, left primers that start left of the
+    start codon are preferred, so other primers can be returned.
   - `calc_tm` changes for 37 to 60 bases only: `max_nn_length` is at most 36 now
     (the default was 60), because Primer3 does not support the nearest-neighbor
     model for longer sequences. They get the Tm of the GC formula, which was up
