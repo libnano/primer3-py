@@ -3,7 +3,8 @@
 # - Builds the package
 # - Runs all tests
 # - Runs pre-commit hooks for code quality (once, in a separate lint job)
-# - Full matrix testing on pull requests and workflow_dispatch
+# - Pull requests: every Python version on Linux, latest Python on macOS/Windows
+# - Full matrix testing on workflow_dispatch
 # - Minimal testing (ubuntu-latest + Python 3.13) on push
 name: Test
 
@@ -33,13 +34,16 @@ jobs:
     strategy:
       # Testing strategy:
       # - Push events: Limited testing (ubuntu-latest + Python 3.13 only) for quick feedback
-      # - Pull requests and manual triggers: Full matrix testing across all platforms and Python versions
+      # - Pull requests: All Python versions on Linux, plus the latest Python on macOS and Windows
+      # - Manual triggers: Full matrix testing across all platforms and Python versions
+      # The release workflow tests every wheel it builds, so all Python versions
+      # are still tested on macOS and Windows before anything is published.
       matrix:
         os: >-
           ${{
-            github.event_name == 'push'
-            && fromJSON('["ubuntu-latest"]')
-            || fromJSON('["ubuntu-latest", "macos-latest", "windows-latest"]')
+            github.event_name == 'workflow_dispatch'
+            && fromJSON('["ubuntu-latest", "macos-latest", "windows-latest"]')
+            || fromJSON('["ubuntu-latest"]')
           }}
         python-version: >-
           ${{
@@ -56,6 +60,12 @@ jobs:
           ${{
             github.event_name == 'push'
             && fromJSON('[]')
+            || github.event_name == 'pull_request'
+            && fromJSON('[
+              {"os": "ubuntu-24.04", "python-version": "3.9"},
+              {"os": "macos-latest", "python-version": "3.15"},
+              {"os": "windows-latest", "python-version": "3.15"}
+            ]')
             || fromJSON('[{"os": "ubuntu-24.04", "python-version": "3.9"}]')
           }}
       fail-fast: false
