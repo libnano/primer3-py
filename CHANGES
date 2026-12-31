@@ -66,11 +66,10 @@
 - `design_primers` raises `ValueError` for errors that Primer3 finds in the
   arguments before the design, `OSError` for other errors as before, and
   `RuntimeError` for errors in Primer3's own code. `P3_FILE_FLAG` is ignored.
-- `calc_hairpin`, `calc_homodimer`, `calc_heterodimer`, `calc_end_stability`
-  and `calc_tm` can run in several threads at the same time. The functions of
-  `primer3.bindings` give each thread its own `ThermoAnalysis`, so calls in
-  threads no longer crash or use the arguments of another thread (#187). A
-  `ThermoAnalysis` object should still not be shared between threads.
+- The functions of `primer3.bindings` give each thread its own `ThermoAnalysis`
+  instead of sharing one with a lock (see 2.4.1), so calls in several threads
+  run at the same time. A `ThermoAnalysis` object should still not be shared
+  between threads.
 - The package no longer installs the Primer3 programs (`primer3_core`,
   `ntthal`, `oligotm`, ...) or Primer3's C sources; it never ran them. Building
   from source no longer needs `make` (or MinGW on Windows). The tests build the
@@ -83,11 +82,6 @@
   of `bytes`.
 - Cython API: `_ThermoAnalysis.calc_*_c` methods no longer have the argument
   `c_ascii_structure`.
-- `ThermoAnalysis.dmso_conc`, `dmso_fact`, `formamide_conc` and
-  `annealing_temp_c` are stored as C `double` instead of 32-bit `float`, so
-  values are no longer rounded to single precision.
-- The sdist includes `tests/thermo_standard_values.json`, so the tests run from
-  an unpacked sdist, and the release workflow runs all tests on each wheel.
 - `argdefaults.parse_multirecord_boulder_io()` no longer splits a record at a
   tag with an empty value, and keeps the empty value as `''`.
 - The tests compare `design_primers()` with `primer3_core` on every record of
@@ -96,6 +90,39 @@
   files from the submodule, which replaces the old copies in
   `tests/input_files`, and skip them when the submodule is missing, as in the
   sdist. Removed the unused `tests/checkdatasets.py` and its 2018 data.
+
+## Version 2.4.1 (December 29, 2026)
+
+- Fix crashes and wrong results when the functions in `primer3.bindings` are
+  called from several threads (see issue #187 and PR #188; thanks to
+  @manulera). They share one `ThermoAnalysis` instance, and calls are now
+  serialized with a lock.
+- Fix crashes when several threads each use their own `ThermoAnalysis`
+  instance and a calculation reports an error (for example, two sequences that
+  are both longer than 60 nt), and remove shared state from the Owczarzy salt
+  correction.
+- Document how to use primer3-py from several threads.
+- **Stop shipping Amplicon3 in wheels.** The `amplicon3_core` program and the
+  `amplicontm.c` / `amplicontm.h` / `amplicontm_main.c` sources are GPL-3
+  licensed (derived from DECIPHER), while primer3-py is GPL-2.0-or-later, and
+  the bindings do not use them. They are no longer installed in wheels (the
+  sdist still contains the sources, which the Primer3 `make` build needs).
+- Build the bundled Primer3 programs (`primer3_core`, `ntthal`, ...) for the
+  target architecture when cross-compiling macOS wheels: `ARCHFLAGS` is now
+  passed to `make`, so x86_64 wheels built on arm64 runners no longer contain
+  arm64 programs.
+- Store `ThermoAnalysis.dmso_conc`, `dmso_fact`, `formamide_conc` and
+  `annealing_temp_c` as C `double` (as the Primer3 library takes them) instead
+  of 32-bit `float`, so values are no longer rounded to single precision (for
+  example `dmso_fact=0.6` was stored as `0.6000000238418579`).
+- Simplify the `PRIMER_THERMODYNAMIC_PARAMETERS_PATH` /
+  `PRIMER_MASK_KMERLIST_PATH` handling: the `./` and `../` prefix checks could
+  never match, so relative paths that are not existing directories are joined
+  to the bundled `libprimer3` directory as before.
+- Include `tests/thermo_standard_values.json` in the sdist so the test suite
+  runs from an unpacked source distribution.
+- Run the whole test suite, not just `tests/test_thermoanalysis.py`, against
+  each built wheel in the release workflow.
 
 ## Version 2.4.0 (October 21, 2026)
 
