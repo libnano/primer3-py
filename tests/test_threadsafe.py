@@ -29,9 +29,16 @@ import random
 import threading
 import time
 import unittest
-from typing import Any
+from concurrent.futures import ThreadPoolExecutor
+from typing import (
+    Any,
+    Callable,
+)
 
-from primer3 import thermoanalysis  # type: ignore
+from primer3 import (  # type: ignore
+    bindings,
+    thermoanalysis,
+)
 
 
 def make_random_params() -> dict[str, Any]:
@@ -51,6 +58,18 @@ def make_random_params() -> dict[str, Any]:
     )
 
 
+def rand_seq(_random: Any, length: int) -> str:
+    '''
+    Args:
+        _random: The `random` module or a :class:`random.Random`
+        length: Length of the sequence
+
+    Returns:
+        random DNA sequence
+    '''
+    return ''.join(_random.choice('ATGC') for _ in range(length))
+
+
 def make_rand_seq_pair() -> dict[str, str]:
     '''
     Returns:
@@ -66,6 +85,34 @@ def make_rand_seq_pair() -> dict[str, str]:
             for _ in range(random.randint(20, 59))
         ]),
     )
+
+
+def run_in_threads(
+        worker: Callable[[int], Any],
+        thread_count: int,
+) -> list[Any]:
+    '''Run `worker(i)` for each `i` in its own thread, all starting together
+
+    Args:
+        worker: Function to run, called with the index of the thread
+        thread_count: Number of threads
+
+    Returns:
+        list of the return values, in order of the thread index
+
+    Raises:
+        Any exception raised in a worker. (With a plain `threading.Thread` it
+        would only be printed and the test would pass.)
+    '''
+    barrier = threading.Barrier(thread_count)
+
+    def run(i: int) -> Any:
+        barrier.wait()
+        return worker(i)
+
+    with ThreadPoolExecutor(max_workers=thread_count) as executor:
+        futures = [executor.submit(run, i) for i in range(thread_count)]
+    return [future.result() for future in futures]
 
 
 class TestThermoAnalysisInThread(unittest.TestCase):
@@ -114,10 +161,7 @@ class TestThermoAnalysisInThread(unittest.TestCase):
         '''Test `calc_heterodimer` (and by extension all thal-dependents) for
         thread safety.
         '''
-        def het_thread(
-                _results_list,
-                i,
-        ):
+        def het_thread(i):
             _taf = thermoanalysis.ThermoAnalysis()
             _params = make_random_params()
             _taf.set_thermo_args(
@@ -127,24 +171,11 @@ class TestThermoAnalysisInThread(unittest.TestCase):
             _res = _taf.calc_heterodimer(
                 **_seq_pair,
             )
-            _results_list[i] = (_res, _params, _seq_pair)
+            return (_res, _params, _seq_pair)
 
-        thread_count = 10
-        results_list = [None] * thread_count
-        thread_list = []
         t0 = time.time()
         # 1. Run in threads
-        for i in range(thread_count):
-            t = threading.Thread(
-                target=het_thread,
-                args=(results_list, i),
-            )
-            thread_list.append(t)
-            t.start()
-
-        for t in thread_list:
-            t.join()
-
+        results_list = run_in_threads(het_thread, thread_count=10)
         print(f'total: {(time.time() - t0):0.2}')
 
         taf = thermoanalysis.ThermoAnalysis()
@@ -166,7 +197,7 @@ class TestThermoAnalysisInThread(unittest.TestCase):
         '''Test primer design (`run_design`) for thread safety
 
         '''
-        def tdesign_run(_global_args, _results_list, i):
+        def tdesign_run(i):
             base_seq = (
                 'GCTTGCATGCCTGCAGGTCGACTCTAGAGGATCCCCCTACATTTTAGCATCAGT'
                 'GAGTACAGCATGCTTACTGGAAGAGAGGGTCATGCAACAGATTAGGAGGTAAGT'
@@ -192,17 +223,12 @@ class TestThermoAnalysisInThread(unittest.TestCase):
             }
             _taf = thermoanalysis.ThermoAnalysis()
             result = _taf.run_design(
-                global_args=_global_args,
+                global_args=global_args,
                 seq_args=seq_args,
                 misprime_lib=None,
                 mishyb_lib=None,
             )
-            _results_list[i] = (result, seq_args, i)
-
-        thread_count = 10
-        results_list = [None] * thread_count
-        thread_list = []
-        t0 = time.time()
+            return (result, seq_args)
 
         global_args = {
             'PRIMER_OPT_SIZE': 20,
@@ -236,19 +262,13 @@ class TestThermoAnalysisInThread(unittest.TestCase):
 
         # 3. Run in threads
         t0 = time.time()
-        for i in range(thread_count):
-            t = threading.Thread(
-                target=tdesign_run,
-                args=(global_args, results_list, i),
-            )
-            thread_list.append(t)
-            t.start()
+        results_list = run_in_threads(tdesign_run, thread_count=10)
         print(f'total: {(time.time() - t0):0.2}')
 
         taf = thermoanalysis.ThermoAnalysis()
         t0 = time.time()
         # 4. Compare threaded results to sequential results
-        for res, seq_args, i in results_list:
+        for res, seq_args in results_list:
             new_res = taf.run_design(
                 global_args=global_args,
                 seq_args=seq_args,
@@ -257,3 +277,169 @@ class TestThermoAnalysisInThread(unittest.TestCase):
             )
             self.assertEqual(new_res, res)
         print(f'total: {(time.time() - t0):0.2}')
+
+    def test_errors_in_threads(self):
+        '''Test that an error in one thread does not affect the others.
+
+        Each thread has its own `ThermoAnalysis`. `thal` reports errors with
+        `longjmp`, which must not jump into the stack of another thread.
+        '''
+        # `thal` rejects a pair of sequences that are both longer than 60 nt
+        long_seq1, long_seq2 = rand_seq(random, 100), rand_seq(random, 100)
+        seq1, seq2 = rand_seq(random, 55), rand_seq(random, 55)
+        expected = thermoanalysis.ThermoAnalysis().calc_heterodimer(
+            seq1, seq2,
+        ).dg
+
+        def worker(i: int) -> int:
+            thermo_analysis = thermoanalysis.ThermoAnalysis()
+            failures = 0
+            for _ in range(1000):
+                if i % 2:
+                    res = thermo_analysis.calc_heterodimer(
+                        long_seq1, long_seq2,
+                    )
+                    try:
+                        res.check_exc()
+                        failures += 1
+                    except RuntimeError:
+                        pass
+                else:
+                    res = thermo_analysis.calc_heterodimer(seq1, seq2)
+                    failures += res.dg != expected
+            return failures
+
+        self.assertEqual(sum(run_in_threads(worker, thread_count=8)), 0)
+
+    def test_owczarzy_thread_safety(self):
+        '''Test the Owczarzy salt correction of `calc_tm` for thread safety.
+
+        Its coefficients depend on the concentrations, so threads with
+        different concentrations must not share them.
+        '''
+        # Ratio of sqrt(free Mg2+) to monovalent cations (both in M). Some
+        # coefficients depend on `mv_conc` from 0.22 up to 6.0, but not above.
+        conditions = [
+            dict(mv_conc=50., dv_conc=3., dntp_conc=0.),   # 1.10
+            dict(mv_conc=150., dv_conc=5., dntp_conc=0.),  # 0.47
+            dict(mv_conc=5., dv_conc=5., dntp_conc=0.),    # 14.1
+            dict(mv_conc=20., dv_conc=8., dntp_conc=0.),   # 4.47
+        ]
+        seqs = [rand_seq(random, 20) for _ in range(50)]
+
+        def calc_tms(condition: dict[str, float]) -> list[float]:
+            thermo_analysis = thermoanalysis.ThermoAnalysis()
+            thermo_analysis.set_thermo_args(
+                salt_corrections_method='owczarzy',
+                **condition,
+            )
+            return [thermo_analysis.calc_tm(seq) for seq in seqs]
+
+        expected = [calc_tms(condition) for condition in conditions]
+        # Each condition must give its own values, or mixing them up would
+        # go unnoticed
+        self.assertEqual(len({tms[0] for tms in expected}), len(conditions))
+
+        def worker(i: int) -> int:
+            j = i % len(conditions)
+            return sum(
+                calc_tms(conditions[j]) != expected[j] for _ in range(1000)
+            )
+
+        self.assertEqual(sum(run_in_threads(worker, thread_count=8)), 0)
+
+
+class TestBindingsInThread(unittest.TestCase):
+
+    def test_bindings_thread_safety(self):
+        '''Test the `bindings` functions for thread safety.
+
+        They share a single module-level `ThermoAnalysis`, and each call sets
+        its arguments (e.g. hairpin vs dimer alignment type, concentrations)
+        before running, so concurrent calls must not interfere with each other.
+        '''
+        def make_case(_random: random.Random) -> tuple[str, dict[str, Any]]:
+            seq = rand_seq(_random, _random.randint(15, 60))
+            return seq, dict(
+                mv_conc=_random.uniform(10, 200),
+                dv_conc=_random.uniform(0, 10),
+                dntp_conc=_random.uniform(0, 2),
+                dna_conc=_random.uniform(10, 200),
+                temp_c=_random.randint(20, 60),
+                max_loop=_random.randint(10, 30),
+            )
+
+        def summary(
+                seq: str,
+                params: dict[str, Any],
+        ) -> tuple[float, float, float]:
+            # `calc_tm` has no `temp_c` and `max_loop`
+            tm_params = {
+                k: v for k, v in params.items() if k.endswith('_conc')
+            }
+            return (
+                bindings.calc_tm(seq, **tm_params),
+                bindings.calc_hairpin(seq, **params).dg,
+                bindings.calc_homodimer(seq, **params).dg,
+            )
+
+        local_random = random.Random(42)
+        cases = [make_case(local_random) for _ in range(30)]
+        expected = [summary(seq, params) for seq, params in cases]
+
+        def worker(i: int) -> list[str]:
+            _random = random.Random(42 + i)
+            wrong = []
+            for _ in range(1000):
+                seq1, params = make_case(_random)
+                seq2, _ = make_case(_random)
+                bindings.calc_hairpin(seq1, output_structure=True, **params)
+                bindings.calc_heterodimer(
+                    seq1, seq2, output_structure=True, **params,
+                )
+                j = _random.randrange(len(cases))
+                if summary(*cases[j]) != expected[j]:
+                    wrong.append(cases[j][0])
+            return wrong
+
+        mismatches = [
+            seq for wrong in run_in_threads(worker, thread_count=8)
+            for seq in wrong
+        ]
+        self.assertEqual(
+            len(mismatches), 0,
+            f'{len(mismatches)} wrong results, e.g. {mismatches[:3]}',
+        )
+
+    def test_design_primers_thread_safety(self):
+        '''Test `bindings.design_primers` for thread safety, together with
+        thermodynamic calculations on the same shared `ThermoAnalysis`.
+        '''
+        thread_count = 4
+        local_random = random.Random(42)
+        templates = [
+            rand_seq(local_random, 300) for _ in range(thread_count)
+        ]
+        opt_sizes = [19, 20, 21, 22]
+
+        def run(i: int) -> tuple[dict[str, Any], float]:
+            design = bindings.design_primers(
+                seq_args={'SEQUENCE_TEMPLATE': templates[i]},
+                global_args={
+                    'PRIMER_OPT_SIZE': opt_sizes[i],
+                    'PRIMER_PRODUCT_SIZE_RANGE': [[75, 200]],
+                },
+            )
+            hairpin = bindings.calc_hairpin(
+                templates[i][:50], mv_conc=50. + 10 * i,
+            )
+            return design, hairpin.dg
+
+        expected = [run(i) for i in range(thread_count)]
+        for design, _ in expected:
+            self.assertGreater(design['PRIMER_PAIR_NUM_RETURNED'], 0)
+
+        def worker(i: int) -> int:
+            return sum(run(i) != expected[i] for _ in range(20))
+
+        self.assertEqual(sum(run_in_threads(worker, thread_count)), 0)
