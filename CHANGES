@@ -1,6 +1,6 @@
 # Changelog
 
-## Version 2.4.1 (December 29, 2026)
+## Version 2.4.1 (December 31, 2026)
 
 - Fix crashes and wrong results when the functions in `primer3.bindings` are
   called from several threads (see issue #187 and PR #188; thanks to
