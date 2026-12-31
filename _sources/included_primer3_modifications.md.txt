@@ -197,6 +197,28 @@ function's own `ERROR:` label documents for "length < 2".
 input still returns the same sentinel (now without the OOB read), and 1-nt
 input returns the sentinel instead of a meaningless value.
 
+### `thal.c` / `thalflex.c` — one error-handling buffer per thread
+
+- **Category:** thread-safety fix (crash)
+- **Reachable from Python:** yes — thermodynamic calculations in several
+  threads, including with a separate `ThermoAnalysis` instance in each thread.
+
+`thal()` reports errors by jumping to a `setjmp` buffer, `_jmp_buf`, that was a
+single `static` variable. The bindings release the GIL while `thal()` runs, so
+an error in one thread (for example, two sequences that are both longer than
+60 nt) could jump into the stack of another thread and crash the process. The
+buffer is now thread-local.
+
+### `oligotm.c` — Owczarzy coefficients are local variables
+
+- **Category:** thread-safety fix (data race)
+- **Reachable from Python:** yes — `calc_tm` with
+  `salt_corrections_method='owczarzy'` in several threads.
+
+The coefficients `a` to `g` of the divalent salt correction were `static`
+variables in `oligotm()`, although every call assigns them. They are now local
+variables; results are unchanged.
+
 ---
 
 ## Notes

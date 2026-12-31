@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>primer3.bindings &mdash; Primer3-py 2.4.0 documentation</title>
+  <title>primer3.bindings &mdash; Primer3-py 2.4.1 documentation</title>
       <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="../../_static/css/theme.css?v=19f00094" />
 
@@ -14,7 +14,7 @@
   
         <script src="../../_static/jquery.js?v=5d32c60e"></script>
         <script src="../../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-        <script src="../../_static/documentation_options.js?v=4d935f96"></script>
+        <script src="../../_static/documentation_options.js?v=e9ebdb8f"></script>
         <script src="../../_static/doctools.js?v=9a2dae69"></script>
         <script src="../../_static/sphinx_highlight.js?v=dc90522c"></script>
     <script src="../../_static/js/theme.js"></script>
@@ -34,7 +34,7 @@
             Primer3-py
           </a>
               <div class="version">
-                2.4.0
+                2.4.1
               </div>
 <div role="search">
   <form id="rtd-search-form" class="wy-form" action="../../search.html" method="get">
@@ -113,10 +113,10 @@
 <span class="sd">and/or Cython modules directly. See the docs for more details.</span>
 
 <span class="sd">'''</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">threading</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">warnings</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">Any</span><span class="p">,</span>
-    <span class="n">Dict</span><span class="p">,</span>
     <span class="n">Optional</span><span class="p">,</span>
     <span class="n">Union</span><span class="p">,</span>
 <span class="p">)</span>
@@ -128,6 +128,9 @@
 
 <span class="n">DEFAULT_P3_ARGS</span> <span class="o">=</span> <span class="n">argdefaults</span><span class="o">.</span><span class="n">Primer3PyArguments</span><span class="p">()</span>
 <span class="n">THERMO_ANALYSIS</span> <span class="o">=</span> <span class="n">thermoanalysis</span><span class="o">.</span><span class="n">ThermoAnalysis</span><span class="p">()</span>
+<span class="c1"># THERMO_ANALYSIS is shared, and each call below sets its arguments before</span>
+<span class="c1"># using them, so concurrent calls need to be serialised.</span>
+<span class="n">_THERMO_ANALYSIS_LOCK</span> <span class="o">=</span> <span class="n">threading</span><span class="o">.</span><span class="n">Lock</span><span class="p">()</span>
 
 <span class="n">Str_Bytes_T</span> <span class="o">=</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">,</span> <span class="nb">object</span><span class="p">]</span>
 
@@ -172,8 +175,9 @@
 <span class="sd">        :class:`RuntimeError`</span>
 
 <span class="sd">    '''</span>
-    <span class="n">THERMO_ANALYSIS</span><span class="o">.</span><span class="n">set_thermo_args</span><span class="p">(</span><span class="o">**</span><span class="nb">locals</span><span class="p">())</span>
-    <span class="k">return</span> <span class="n">THERMO_ANALYSIS</span><span class="o">.</span><span class="n">calc_hairpin</span><span class="p">(</span><span class="n">seq</span><span class="p">,</span> <span class="n">output_structure</span><span class="p">)</span><span class="o">.</span><span class="n">check_exc</span><span class="p">()</span></div>
+    <span class="k">with</span> <span class="n">_THERMO_ANALYSIS_LOCK</span><span class="p">:</span>
+        <span class="n">THERMO_ANALYSIS</span><span class="o">.</span><span class="n">set_thermo_args</span><span class="p">(</span><span class="o">**</span><span class="nb">locals</span><span class="p">())</span>
+        <span class="k">return</span> <span class="n">THERMO_ANALYSIS</span><span class="o">.</span><span class="n">calc_hairpin</span><span class="p">(</span><span class="n">seq</span><span class="p">,</span> <span class="n">output_structure</span><span class="p">)</span><span class="o">.</span><span class="n">check_exc</span><span class="p">()</span></div>
 
 
 
@@ -217,8 +221,9 @@
 <span class="sd">        :class:`RuntimeError`</span>
 
 <span class="sd">    '''</span>
-    <span class="n">THERMO_ANALYSIS</span><span class="o">.</span><span class="n">set_thermo_args</span><span class="p">(</span><span class="o">**</span><span class="nb">locals</span><span class="p">())</span>
-    <span class="k">return</span> <span class="n">THERMO_ANALYSIS</span><span class="o">.</span><span class="n">calcHairpin</span><span class="p">(</span><span class="n">seq</span><span class="p">,</span> <span class="n">output_structure</span><span class="p">)</span><span class="o">.</span><span class="n">check_exc</span><span class="p">()</span></div>
+    <span class="k">with</span> <span class="n">_THERMO_ANALYSIS_LOCK</span><span class="p">:</span>
+        <span class="n">THERMO_ANALYSIS</span><span class="o">.</span><span class="n">set_thermo_args</span><span class="p">(</span><span class="o">**</span><span class="nb">locals</span><span class="p">())</span>
+        <span class="k">return</span> <span class="n">THERMO_ANALYSIS</span><span class="o">.</span><span class="n">calcHairpin</span><span class="p">(</span><span class="n">seq</span><span class="p">,</span> <span class="n">output_structure</span><span class="p">)</span><span class="o">.</span><span class="n">check_exc</span><span class="p">()</span></div>
 
 
 
@@ -260,8 +265,9 @@
 <span class="sd">        :class:`RuntimeError`</span>
 
 <span class="sd">    '''</span>
-    <span class="n">THERMO_ANALYSIS</span><span class="o">.</span><span class="n">set_thermo_args</span><span class="p">(</span><span class="o">**</span><span class="nb">locals</span><span class="p">())</span>
-    <span class="k">return</span> <span class="n">THERMO_ANALYSIS</span><span class="o">.</span><span class="n">calc_homodimer</span><span class="p">(</span><span class="n">seq</span><span class="p">,</span> <span class="n">output_structure</span><span class="p">)</span><span class="o">.</span><span class="n">check_exc</span><span class="p">()</span></div>
+    <span class="k">with</span> <span class="n">_THERMO_ANALYSIS_LOCK</span><span class="p">:</span>
+        <span class="n">THERMO_ANALYSIS</span><span class="o">.</span><span class="n">set_thermo_args</span><span class="p">(</span><span class="o">**</span><span class="nb">locals</span><span class="p">())</span>
+        <span class="k">return</span> <span class="n">THERMO_ANALYSIS</span><span class="o">.</span><span class="n">calc_homodimer</span><span class="p">(</span><span class="n">seq</span><span class="p">,</span> <span class="n">output_structure</span><span class="p">)</span><span class="o">.</span><span class="n">check_exc</span><span class="p">()</span></div>
 
 
 
@@ -305,8 +311,9 @@
 <span class="sd">        :class:`RuntimeError`</span>
 
 <span class="sd">    '''</span>
-    <span class="n">THERMO_ANALYSIS</span><span class="o">.</span><span class="n">set_thermo_args</span><span class="p">(</span><span class="o">**</span><span class="nb">locals</span><span class="p">())</span>
-    <span class="k">return</span> <span class="n">THERMO_ANALYSIS</span><span class="o">.</span><span class="n">calcHomodimer</span><span class="p">(</span><span class="n">seq</span><span class="p">,</span> <span class="n">output_structure</span><span class="p">)</span><span class="o">.</span><span class="n">check_exc</span><span class="p">()</span></div>
+    <span class="k">with</span> <span class="n">_THERMO_ANALYSIS_LOCK</span><span class="p">:</span>
+        <span class="n">THERMO_ANALYSIS</span><span class="o">.</span><span class="n">set_thermo_args</span><span class="p">(</span><span class="o">**</span><span class="nb">locals</span><span class="p">())</span>
+        <span class="k">return</span> <span class="n">THERMO_ANALYSIS</span><span class="o">.</span><span class="n">calcHomodimer</span><span class="p">(</span><span class="n">seq</span><span class="p">,</span> <span class="n">output_structure</span><span class="p">)</span><span class="o">.</span><span class="n">check_exc</span><span class="p">()</span></div>
 
 
 
@@ -349,12 +356,13 @@
 <span class="sd">        :class:`RuntimeError`</span>
 
 <span class="sd">    '''</span>
-    <span class="n">THERMO_ANALYSIS</span><span class="o">.</span><span class="n">set_thermo_args</span><span class="p">(</span><span class="o">**</span><span class="nb">locals</span><span class="p">())</span>
-    <span class="k">return</span> <span class="n">THERMO_ANALYSIS</span><span class="o">.</span><span class="n">calc_heterodimer</span><span class="p">(</span>
-        <span class="n">seq1</span><span class="p">,</span>
-        <span class="n">seq2</span><span class="p">,</span>
-        <span class="n">output_structure</span><span class="p">,</span>
-    <span class="p">)</span><span class="o">.</span><span class="n">check_exc</span><span class="p">()</span></div>
+    <span class="k">with</span> <span class="n">_THERMO_ANALYSIS_LOCK</span><span class="p">:</span>
+        <span class="n">THERMO_ANALYSIS</span><span class="o">.</span><span class="n">set_thermo_args</span><span class="p">(</span><span class="o">**</span><span class="nb">locals</span><span class="p">())</span>
+        <span class="k">return</span> <span class="n">THERMO_ANALYSIS</span><span class="o">.</span><span class="n">calc_heterodimer</span><span class="p">(</span>
+            <span class="n">seq1</span><span class="p">,</span>
+            <span class="n">seq2</span><span class="p">,</span>
+            <span class="n">output_structure</span><span class="p">,</span>
+        <span class="p">)</span><span class="o">.</span><span class="n">check_exc</span><span class="p">()</span></div>
 
 
 
@@ -399,12 +407,13 @@
 <span class="sd">        :class:`RuntimeError`</span>
 
 <span class="sd">    '''</span>
-    <span class="n">THERMO_ANALYSIS</span><span class="o">.</span><span class="n">set_thermo_args</span><span class="p">(</span><span class="o">**</span><span class="nb">locals</span><span class="p">())</span>
-    <span class="k">return</span> <span class="n">THERMO_ANALYSIS</span><span class="o">.</span><span class="n">calcHeterodimer</span><span class="p">(</span>
-        <span class="n">seq1</span><span class="p">,</span>
-        <span class="n">seq2</span><span class="p">,</span>
-        <span class="n">output_structure</span><span class="p">,</span>
-    <span class="p">)</span><span class="o">.</span><span class="n">check_exc</span><span class="p">()</span></div>
+    <span class="k">with</span> <span class="n">_THERMO_ANALYSIS_LOCK</span><span class="p">:</span>
+        <span class="n">THERMO_ANALYSIS</span><span class="o">.</span><span class="n">set_thermo_args</span><span class="p">(</span><span class="o">**</span><span class="nb">locals</span><span class="p">())</span>
+        <span class="k">return</span> <span class="n">THERMO_ANALYSIS</span><span class="o">.</span><span class="n">calcHeterodimer</span><span class="p">(</span>
+            <span class="n">seq1</span><span class="p">,</span>
+            <span class="n">seq2</span><span class="p">,</span>
+            <span class="n">output_structure</span><span class="p">,</span>
+        <span class="p">)</span><span class="o">.</span><span class="n">check_exc</span><span class="p">()</span></div>
 
 
 
@@ -447,8 +456,9 @@
 <span class="sd">        :class:`RuntimeError`</span>
 
 <span class="sd">    '''</span>
-    <span class="n">THERMO_ANALYSIS</span><span class="o">.</span><span class="n">set_thermo_args</span><span class="p">(</span><span class="o">**</span><span class="nb">locals</span><span class="p">())</span>
-    <span class="k">return</span> <span class="n">THERMO_ANALYSIS</span><span class="o">.</span><span class="n">calc_end_stability</span><span class="p">(</span><span class="n">seq1</span><span class="p">,</span> <span class="n">seq2</span><span class="p">)</span><span class="o">.</span><span class="n">check_exc</span><span class="p">()</span></div>
+    <span class="k">with</span> <span class="n">_THERMO_ANALYSIS_LOCK</span><span class="p">:</span>
+        <span class="n">THERMO_ANALYSIS</span><span class="o">.</span><span class="n">set_thermo_args</span><span class="p">(</span><span class="o">**</span><span class="nb">locals</span><span class="p">())</span>
+        <span class="k">return</span> <span class="n">THERMO_ANALYSIS</span><span class="o">.</span><span class="n">calc_end_stability</span><span class="p">(</span><span class="n">seq1</span><span class="p">,</span> <span class="n">seq2</span><span class="p">)</span><span class="o">.</span><span class="n">check_exc</span><span class="p">()</span></div>
 
 
 
@@ -493,8 +503,9 @@
 <span class="sd">        :class:`RuntimeError`</span>
 
 <span class="sd">    '''</span>
-    <span class="n">THERMO_ANALYSIS</span><span class="o">.</span><span class="n">set_thermo_args</span><span class="p">(</span><span class="o">**</span><span class="nb">locals</span><span class="p">())</span>
-    <span class="k">return</span> <span class="n">THERMO_ANALYSIS</span><span class="o">.</span><span class="n">calcEndStability</span><span class="p">(</span><span class="n">seq1</span><span class="p">,</span> <span class="n">seq2</span><span class="p">)</span><span class="o">.</span><span class="n">check_exc</span><span class="p">()</span></div>
+    <span class="k">with</span> <span class="n">_THERMO_ANALYSIS_LOCK</span><span class="p">:</span>
+        <span class="n">THERMO_ANALYSIS</span><span class="o">.</span><span class="n">set_thermo_args</span><span class="p">(</span><span class="o">**</span><span class="nb">locals</span><span class="p">())</span>
+        <span class="k">return</span> <span class="n">THERMO_ANALYSIS</span><span class="o">.</span><span class="n">calcEndStability</span><span class="p">(</span><span class="n">seq1</span><span class="p">,</span> <span class="n">seq2</span><span class="p">)</span><span class="o">.</span><span class="n">check_exc</span><span class="p">()</span></div>
 
 
 
@@ -543,8 +554,9 @@
 <span class="sd">        The melting temperature in degrees Celsius (float).</span>
 
 <span class="sd">    '''</span>
-    <span class="n">THERMO_ANALYSIS</span><span class="o">.</span><span class="n">set_thermo_args</span><span class="p">(</span><span class="o">**</span><span class="nb">locals</span><span class="p">())</span>
-    <span class="k">return</span> <span class="n">THERMO_ANALYSIS</span><span class="o">.</span><span class="n">calc_tm</span><span class="p">(</span><span class="n">seq</span><span class="p">)</span></div>
+    <span class="k">with</span> <span class="n">_THERMO_ANALYSIS_LOCK</span><span class="p">:</span>
+        <span class="n">THERMO_ANALYSIS</span><span class="o">.</span><span class="n">set_thermo_args</span><span class="p">(</span><span class="o">**</span><span class="nb">locals</span><span class="p">())</span>
+        <span class="k">return</span> <span class="n">THERMO_ANALYSIS</span><span class="o">.</span><span class="n">calc_tm</span><span class="p">(</span><span class="n">seq</span><span class="p">)</span></div>
 
 
 
@@ -595,8 +607,9 @@
 <span class="sd">        The melting temperature in degrees Celsius (float).</span>
 
 <span class="sd">    '''</span>
-    <span class="n">THERMO_ANALYSIS</span><span class="o">.</span><span class="n">set_thermo_args</span><span class="p">(</span><span class="o">**</span><span class="nb">locals</span><span class="p">())</span>
-    <span class="k">return</span> <span class="n">THERMO_ANALYSIS</span><span class="o">.</span><span class="n">calcTm</span><span class="p">(</span><span class="n">seq</span><span class="p">)</span></div>
+    <span class="k">with</span> <span class="n">_THERMO_ANALYSIS_LOCK</span><span class="p">:</span>
+        <span class="n">THERMO_ANALYSIS</span><span class="o">.</span><span class="n">set_thermo_args</span><span class="p">(</span><span class="o">**</span><span class="nb">locals</span><span class="p">())</span>
+        <span class="k">return</span> <span class="n">THERMO_ANALYSIS</span><span class="o">.</span><span class="n">calcTm</span><span class="p">(</span><span class="n">seq</span><span class="p">)</span></div>
 
 
 
@@ -648,11 +661,11 @@
 <div class="viewcode-block" id="design_primers">
 <a class="viewcode-back" href="../../api/bindings.html#primer3.bindings.design_primers">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">design_primers</span><span class="p">(</span>
-        <span class="n">seq_args</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span>
-        <span class="n">global_args</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span>
-        <span class="n">misprime_lib</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-        <span class="n">mishyb_lib</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
+        <span class="n">seq_args</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span>
+        <span class="n">global_args</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span>
+        <span class="n">misprime_lib</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">mishyb_lib</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">'''Run the Primer3 design process.</span>
 <span class="sd">    This is a wrapper around :meth:`_ThermoAnalysis.run_design`.</span>
 
@@ -669,23 +682,24 @@
 <span class="sd">        BoulderIO output from ``primer3_main``)</span>
 
 <span class="sd">    '''</span>
-    <span class="k">return</span> <span class="n">THERMO_ANALYSIS</span><span class="o">.</span><span class="n">run_design</span><span class="p">(</span>
-        <span class="n">global_args</span><span class="o">=</span><span class="n">global_args</span><span class="p">,</span>
-        <span class="n">seq_args</span><span class="o">=</span><span class="n">seq_args</span><span class="p">,</span>
-        <span class="n">misprime_lib</span><span class="o">=</span><span class="n">misprime_lib</span><span class="p">,</span>
-        <span class="n">mishyb_lib</span><span class="o">=</span><span class="n">mishyb_lib</span><span class="p">,</span>
-    <span class="p">)</span></div>
+    <span class="k">with</span> <span class="n">_THERMO_ANALYSIS_LOCK</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">THERMO_ANALYSIS</span><span class="o">.</span><span class="n">run_design</span><span class="p">(</span>
+            <span class="n">global_args</span><span class="o">=</span><span class="n">global_args</span><span class="p">,</span>
+            <span class="n">seq_args</span><span class="o">=</span><span class="n">seq_args</span><span class="p">,</span>
+            <span class="n">misprime_lib</span><span class="o">=</span><span class="n">misprime_lib</span><span class="p">,</span>
+            <span class="n">mishyb_lib</span><span class="o">=</span><span class="n">mishyb_lib</span><span class="p">,</span>
+        <span class="p">)</span></div>
 
 
 
 <div class="viewcode-block" id="designPrimers">
 <a class="viewcode-back" href="../../api/bindings.html#primer3.bindings.designPrimers">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">designPrimers</span><span class="p">(</span>
-        <span class="n">seq_args</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span>
-        <span class="n">global_args</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span>
-        <span class="n">misprime_lib</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-        <span class="n">mishyb_lib</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
+        <span class="n">seq_args</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span>
+        <span class="n">global_args</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span>
+        <span class="n">misprime_lib</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">mishyb_lib</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">'''.. deprecated:: 1.0.0 Choose :func:`design_primers` function instead</span>
 
 <span class="sd">    Run the Primer3 design process.</span>
@@ -704,12 +718,13 @@
 
 <span class="sd">    '''</span>
     <span class="n">warnings</span><span class="o">.</span><span class="n">warn</span><span class="p">(</span><span class="s1">'Function deprecated please use "design_primers" instead'</span><span class="p">)</span>
-    <span class="k">return</span> <span class="n">THERMO_ANALYSIS</span><span class="o">.</span><span class="n">run_design</span><span class="p">(</span>
-        <span class="n">global_args</span><span class="o">=</span><span class="n">global_args</span><span class="p">,</span>
-        <span class="n">seq_args</span><span class="o">=</span><span class="n">seq_args</span><span class="p">,</span>
-        <span class="n">misprime_lib</span><span class="o">=</span><span class="n">misprime_lib</span><span class="p">,</span>
-        <span class="n">mishyb_lib</span><span class="o">=</span><span class="n">mishyb_lib</span><span class="p">,</span>
-    <span class="p">)</span></div>
+    <span class="k">with</span> <span class="n">_THERMO_ANALYSIS_LOCK</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">THERMO_ANALYSIS</span><span class="o">.</span><span class="n">run_design</span><span class="p">(</span>
+            <span class="n">global_args</span><span class="o">=</span><span class="n">global_args</span><span class="p">,</span>
+            <span class="n">seq_args</span><span class="o">=</span><span class="n">seq_args</span><span class="p">,</span>
+            <span class="n">misprime_lib</span><span class="o">=</span><span class="n">misprime_lib</span><span class="p">,</span>
+            <span class="n">mishyb_lib</span><span class="o">=</span><span class="n">mishyb_lib</span><span class="p">,</span>
+        <span class="p">)</span></div>
 
 </pre></div>
 

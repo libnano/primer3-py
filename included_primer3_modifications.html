@@ -4,7 +4,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Included Primer3 modifications &mdash; Primer3-py 2.4.0 documentation</title>
+  <title>Included Primer3 modifications &mdash; Primer3-py 2.4.1 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=19f00094" />
 
@@ -15,7 +15,7 @@
   
         <script src="_static/jquery.js?v=5d32c60e"></script>
         <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-        <script src="_static/documentation_options.js?v=4d935f96"></script>
+        <script src="_static/documentation_options.js?v=e9ebdb8f"></script>
         <script src="_static/doctools.js?v=9a2dae69"></script>
         <script src="_static/sphinx_highlight.js?v=dc90522c"></script>
     <script src="_static/js/theme.js"></script>
@@ -37,7 +37,7 @@
             Primer3-py
           </a>
               <div class="version">
-                2.4.0
+                2.4.1
               </div>
 <div role="search">
   <form id="rtd-search-form" class="wy-form" action="search.html" method="get">
@@ -66,6 +66,8 @@
 <li class="toctree-l2"><a class="reference internal" href="#safety-correctness-fixes">Safety / correctness fixes</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="#read-boulder-c-parse-intron-list-bounds-check"><code class="docutils literal notranslate"><span class="pre">read_boulder.c</span></code> — <code class="docutils literal notranslate"><span class="pre">parse_intron_list</span></code> bounds check</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#oligotm-c-reject-sequences-shorter-than-2-nt-in-oligotm"><code class="docutils literal notranslate"><span class="pre">oligotm.c</span></code> — reject sequences shorter than 2 nt in <code class="docutils literal notranslate"><span class="pre">oligotm()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="#thal-c-thalflex-c-one-error-handling-buffer-per-thread"><code class="docutils literal notranslate"><span class="pre">thal.c</span></code> / <code class="docutils literal notranslate"><span class="pre">thalflex.c</span></code> — one error-handling buffer per thread</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#oligotm-c-owczarzy-coefficients-are-local-variables"><code class="docutils literal notranslate"><span class="pre">oligotm.c</span></code> — Owczarzy coefficients are local variables</a></li>
 </ul>
 </li>
 <li class="toctree-l2"><a class="reference internal" href="#notes">Notes</a></li>
@@ -309,6 +311,30 @@ function’s own <code class="docutils literal notranslate"><span class="pre">ER
 <p><code class="docutils literal notranslate"><span class="pre">oligotm()</span></code> now returns <code class="docutils literal notranslate"><span class="pre">OLIGOTM_ERROR</span></code> up front when <code class="docutils literal notranslate"><span class="pre">strlen(s)</span> <span class="pre">&lt;</span> <span class="pre">2</span></code>. Empty
 input still returns the same sentinel (now without the OOB read), and 1-nt
 input returns the sentinel instead of a meaningless value.</p>
+</section>
+<section id="thal-c-thalflex-c-one-error-handling-buffer-per-thread">
+<h3><code class="docutils literal notranslate"><span class="pre">thal.c</span></code> / <code class="docutils literal notranslate"><span class="pre">thalflex.c</span></code> — one error-handling buffer per thread<a class="headerlink" href="#thal-c-thalflex-c-one-error-handling-buffer-per-thread" title="Link to this heading"></a></h3>
+<ul class="simple">
+<li><p><strong>Category:</strong> thread-safety fix (crash)</p></li>
+<li><p><strong>Reachable from Python:</strong> yes — thermodynamic calculations in several
+threads, including with a separate <code class="docutils literal notranslate"><span class="pre">ThermoAnalysis</span></code> instance in each thread.</p></li>
+</ul>
+<p><code class="docutils literal notranslate"><span class="pre">thal()</span></code> reports errors by jumping to a <code class="docutils literal notranslate"><span class="pre">setjmp</span></code> buffer, <code class="docutils literal notranslate"><span class="pre">_jmp_buf</span></code>, that was a
+single <code class="docutils literal notranslate"><span class="pre">static</span></code> variable. The bindings release the GIL while <code class="docutils literal notranslate"><span class="pre">thal()</span></code> runs, so
+an error in one thread (for example, two sequences that are both longer than
+60 nt) could jump into the stack of another thread and crash the process. The
+buffer is now thread-local.</p>
+</section>
+<section id="oligotm-c-owczarzy-coefficients-are-local-variables">
+<h3><code class="docutils literal notranslate"><span class="pre">oligotm.c</span></code> — Owczarzy coefficients are local variables<a class="headerlink" href="#oligotm-c-owczarzy-coefficients-are-local-variables" title="Link to this heading"></a></h3>
+<ul class="simple">
+<li><p><strong>Category:</strong> thread-safety fix (data race)</p></li>
+<li><p><strong>Reachable from Python:</strong> yes — <code class="docutils literal notranslate"><span class="pre">calc_tm</span></code> with
+<code class="docutils literal notranslate"><span class="pre">salt_corrections_method='owczarzy'</span></code> in several threads.</p></li>
+</ul>
+<p>The coefficients <code class="docutils literal notranslate"><span class="pre">a</span></code> to <code class="docutils literal notranslate"><span class="pre">g</span></code> of the divalent salt correction were <code class="docutils literal notranslate"><span class="pre">static</span></code>
+variables in <code class="docutils literal notranslate"><span class="pre">oligotm()</span></code>, although every call assigns them. They are now local
+variables; results are unchanged.</p>
 </section>
 </section>
 <hr class="docutils" />
