@@ -184,10 +184,17 @@ jobs:
           name: dist-sdist
           path: dist/*.tar.gz
 
-  publish:
-    name: Publish to ${{ inputs.is_test && 'TestPyPI' || 'PyPI' }}
+  # Both publish jobs use PyPI's Trusted Publishing instead of API tokens, which
+  # also makes the publish action upload attestations. The workflow filename and
+  # the environment names must match the publishers set up on PyPI and TestPyPI.
+  publish-testpypi:
+    name: Publish to TestPyPI
+    if: inputs.is_test
     needs: [validate-version, build-wheels, build-sdist]
     runs-on: ubuntu-latest
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/p/primer3-py
     permissions:
       id-token: write  # Required for trusted publishing
 
@@ -196,25 +203,44 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           path: dist
+          pattern: dist-*
+          merge-multiple: true
+
+      - name: Verify distribution files
+        run: ls -lR dist/
+
+      - name: Publish to TestPyPI
+        uses: pypa/gh-action-pypi-publish@v1.14.3
+        with:
+          repository-url: https://test.pypi.org/legacy/
+          verify-metadata: true
+          verbose: true
+          skip-existing: false
+
+  publish-pypi:
+    name: Publish to PyPI
+    if: ${{ !inputs.is_test }}
+    needs: [validate-version, build-wheels, build-sdist]
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/primer3-py
+    permissions:
+      id-token: write  # Required for trusted publishing
+
+    steps:
+      - name: Download distribution artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: dist
+          pattern: dist-*
           merge-multiple: true
 
       - name: Verify distribution files
         run: ls -lR dist/
 
       - name: Publish to PyPI
-        if: inputs.is_test == false
         uses: pypa/gh-action-pypi-publish@v1.14.3
         with:
-          password: ${{ secrets.PRIMER3_PYPI_API_TOKEN }}
           verify-metadata: true
           verbose: true
-
-      - name: Publish to TestPyPI
-        if: inputs.is_test == true
-        uses: pypa/gh-action-pypi-publish@v1.14.3
-        with:
-          password: ${{ secrets.PRIMER3_TEST_PYPI_API_TOKEN }}
-          repository-url: https://test.pypi.org/legacy/
-          verify-metadata: true
-          verbose: true
-          skip-existing: false
