@@ -138,6 +138,10 @@ We use GitHub Actions for CI/CD. Three main workflows are available:
 - Validates versions against __init__.py
 - Supports test builds (.devN) and production (.postN)
 - Manual trigger with test/production options
+- Publishes with [Trusted Publishing](https://docs.pypi.org/trusted-publishers/)
+  (no API tokens) and uploads attestations. The publishers on PyPI and TestPyPI
+  name `release.yml` and the GitHub environments `pypi` and `testpypi`, so
+  change them too if you rename any of these
 
 ## Pull Request Guidelines
 
