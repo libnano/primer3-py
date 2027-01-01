@@ -35,13 +35,13 @@ jobs:
       contents: write
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         fetch-depth: 1  # Shallow clone is fine for docs
         persist-credentials: false  # Don't persist credentials as we use PRIMER3_TOKEN explicitly
 
     - name: Set up Python
-      uses: actions/setup-python@v5
+      uses: actions/setup-python@v7
       with:
         python-version: '3.13'
         cache: 'pip'
@@ -79,7 +79,7 @@ jobs:
         git commit -m "Update documentation" -a || true
 
     - name: Deploy documentation
-      uses: ad-m/github-push-action@v0.8.0
+      uses: ad-m/github-push-action@v1.3.0
       with:
         branch: ${{ env.BRANCH_NAME }}
         directory: gh-pages

@@ -151,6 +151,18 @@ cdef extern from "p3_seq_lib.h":
 
 
 cdef extern from "masker.h":
+    """
+    /* masker.c is not built on Windows (see setup.py) */
+    #ifdef _WIN32
+    #define P3PY_HAVE_MASKER 0
+    #define create_default_formula_parameters(prefix, path, err) NULL
+    #define delete_formula_parameters(fp, nlists) ((void)0)
+    #else
+    #define P3PY_HAVE_MASKER 1
+    #endif
+    """
+    const int P3PY_HAVE_MASKER
+
     ctypedef enum masking_direction:
         both_on_same = 0,
         both_separately = 1,

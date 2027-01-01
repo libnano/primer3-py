@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Declare the license as an SPDX expression (`GPL-2.0-or-later`) in the package
+  metadata. Building from source now needs `setuptools>=77.0.0`.
+- Replace the deprecated Cython `IF` statement.
+
 ## Version 2.4.1 (December 31, 2026)
 
 - Fix crashes and wrong results when the functions in `primer3.bindings` are

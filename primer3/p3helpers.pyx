@@ -29,13 +29,7 @@ from cpython.mem cimport (
 from cython cimport typeof
 from libc.string cimport memcpy
 
-
-cdef extern from "p3helpers.h":
-    const char COMP_BASE_LUT[256]
-    const char SANITIZE_LUT[256]
-    const char ACGT_UPPER_LUT[256]
-    const char IS_UPPERCASE_ACGT_LUT[256]
-
+# The lookup tables (`COMP_BASE_LUT`, ...) are declared in p3helpers.pxd
 cdef:
     char INVALID_BASE = 63 # '?' character
 
