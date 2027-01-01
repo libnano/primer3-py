@@ -4,7 +4,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Changelog &mdash; Primer3-py 2.4.0 documentation</title>
+  <title>Changelog &mdash; Primer3-py 2.4.1 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=19f00094" />
 
@@ -15,7 +15,7 @@
   
         <script src="_static/jquery.js?v=5d32c60e"></script>
         <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-        <script src="_static/documentation_options.js?v=4d935f96"></script>
+        <script src="_static/documentation_options.js?v=e9ebdb8f"></script>
         <script src="_static/doctools.js?v=9a2dae69"></script>
         <script src="_static/sphinx_highlight.js?v=dc90522c"></script>
     <script src="_static/js/theme.js"></script>
@@ -36,7 +36,7 @@
             Primer3-py
           </a>
               <div class="version">
-                2.4.0
+                2.4.1
               </div>
 <div role="search">
   <form id="rtd-search-form" class="wy-form" action="search.html" method="get">
@@ -54,6 +54,8 @@
 <li class="toctree-l1"><a class="reference internal" href="miscellany.html">Miscellany</a></li>
 <li class="toctree-l1"><a class="reference internal" href="included_primer3_modifications.html">Included Primer3 modifications</a></li>
 <li class="toctree-l1 current"><a class="current reference internal" href="#">Changelog</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="#unreleased">Unreleased</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#version-2-4-1-december-31-2026">Version 2.4.1 (December 31, 2026)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#version-2-4-0-october-21-2026">Version 2.4.0 (October 21, 2026)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#version-2-3-1-september-6-2026">Version 2.3.1 (September 6, 2026)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#version-2-3-0-jan-6-2026">Version 2.3.0 (Jan 6, 2026)</a></li>
@@ -121,6 +123,49 @@
              
   <section id="changelog">
 <h1>Changelog<a class="headerlink" href="#changelog" title="Link to this heading"></a></h1>
+<section id="unreleased">
+<h2>Unreleased<a class="headerlink" href="#unreleased" title="Link to this heading"></a></h2>
+<ul class="simple">
+<li><p>Declare the license as an SPDX expression (<code class="docutils literal notranslate"><span class="pre">GPL-2.0-or-later</span></code>) in the package
+metadata. Building from source now needs <code class="docutils literal notranslate"><span class="pre">setuptools&gt;=77.0.0</span></code>.</p></li>
+<li><p>Replace the deprecated Cython <code class="docutils literal notranslate"><span class="pre">IF</span></code> statement.</p></li>
+</ul>
+</section>
+<section id="version-2-4-1-december-31-2026">
+<h2>Version 2.4.1 (December 31, 2026)<a class="headerlink" href="#version-2-4-1-december-31-2026" title="Link to this heading"></a></h2>
+<ul class="simple">
+<li><p>Fix crashes and wrong results when the functions in <code class="docutils literal notranslate"><span class="pre">primer3.bindings</span></code> are
+called from several threads (see issue #187 and PR #188; thanks to
+&#64;manulera). They share one <code class="docutils literal notranslate"><span class="pre">ThermoAnalysis</span></code> instance, and calls are now
+serialized with a lock.</p></li>
+<li><p>Fix crashes when several threads each use their own <code class="docutils literal notranslate"><span class="pre">ThermoAnalysis</span></code>
+instance and a calculation reports an error (for example, two sequences that
+are both longer than 60 nt), and remove shared state from the Owczarzy salt
+correction.</p></li>
+<li><p>Document how to use primer3-py from several threads.</p></li>
+<li><p><strong>Stop shipping Amplicon3 in wheels.</strong> The <code class="docutils literal notranslate"><span class="pre">amplicon3_core</span></code> program and the
+<code class="docutils literal notranslate"><span class="pre">amplicontm.c</span></code> / <code class="docutils literal notranslate"><span class="pre">amplicontm.h</span></code> / <code class="docutils literal notranslate"><span class="pre">amplicontm_main.c</span></code> sources are GPL-3
+licensed (derived from DECIPHER), while primer3-py is GPL-2.0-or-later, and
+the bindings do not use them. They are no longer installed in wheels (the
+sdist still contains the sources, which the Primer3 <code class="docutils literal notranslate"><span class="pre">make</span></code> build needs).</p></li>
+<li><p>Build the bundled Primer3 programs (<code class="docutils literal notranslate"><span class="pre">primer3_core</span></code>, <code class="docutils literal notranslate"><span class="pre">ntthal</span></code>, …) for the
+target architecture when cross-compiling macOS wheels: <code class="docutils literal notranslate"><span class="pre">ARCHFLAGS</span></code> is now
+passed to <code class="docutils literal notranslate"><span class="pre">make</span></code>, so x86_64 wheels built on arm64 runners no longer contain
+arm64 programs.</p></li>
+<li><p>Store <code class="docutils literal notranslate"><span class="pre">ThermoAnalysis.dmso_conc</span></code>, <code class="docutils literal notranslate"><span class="pre">dmso_fact</span></code>, <code class="docutils literal notranslate"><span class="pre">formamide_conc</span></code> and
+<code class="docutils literal notranslate"><span class="pre">annealing_temp_c</span></code> as C <code class="docutils literal notranslate"><span class="pre">double</span></code> (as the Primer3 library takes them) instead
+of 32-bit <code class="docutils literal notranslate"><span class="pre">float</span></code>, so values are no longer rounded to single precision (for
+example <code class="docutils literal notranslate"><span class="pre">dmso_fact=0.6</span></code> was stored as <code class="docutils literal notranslate"><span class="pre">0.6000000238418579</span></code>).</p></li>
+<li><p>Simplify the <code class="docutils literal notranslate"><span class="pre">PRIMER_THERMODYNAMIC_PARAMETERS_PATH</span></code> /
+<code class="docutils literal notranslate"><span class="pre">PRIMER_MASK_KMERLIST_PATH</span></code> handling: the <code class="docutils literal notranslate"><span class="pre">./</span></code> and <code class="docutils literal notranslate"><span class="pre">../</span></code> prefix checks could
+never match, so relative paths that are not existing directories are joined
+to the bundled <code class="docutils literal notranslate"><span class="pre">libprimer3</span></code> directory as before.</p></li>
+<li><p>Include <code class="docutils literal notranslate"><span class="pre">tests/thermo_standard_values.json</span></code> in the sdist so the test suite
+runs from an unpacked source distribution.</p></li>
+<li><p>Run the whole test suite, not just <code class="docutils literal notranslate"><span class="pre">tests/test_thermoanalysis.py</span></code>, against
+each built wheel in the release workflow.</p></li>
+</ul>
+</section>
 <section id="version-2-4-0-october-21-2026">
 <h2>Version 2.4.0 (October 21, 2026)<a class="headerlink" href="#version-2-4-0-october-21-2026" title="Link to this heading"></a></h2>
 <ul class="simple">

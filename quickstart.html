@@ -4,7 +4,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Getting Started &mdash; Primer3-py 2.4.0 documentation</title>
+  <title>Getting Started &mdash; Primer3-py 2.4.1 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=19f00094" />
 
@@ -15,7 +15,7 @@
   
         <script src="_static/jquery.js?v=5d32c60e"></script>
         <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-        <script src="_static/documentation_options.js?v=4d935f96"></script>
+        <script src="_static/documentation_options.js?v=e9ebdb8f"></script>
         <script src="_static/doctools.js?v=9a2dae69"></script>
         <script src="_static/sphinx_highlight.js?v=dc90522c"></script>
     <script src="_static/js/theme.js"></script>
@@ -37,7 +37,7 @@
             Primer3-py
           </a>
               <div class="version">
-                2.4.0
+                2.4.1
               </div>
 <div role="search">
   <form id="rtd-search-form" class="wy-form" action="search.html" method="get">
@@ -56,7 +56,10 @@
 <li class="toctree-l3"><a class="reference internal" href="#windows-specific-setup">Windows-Specific Setup</a></li>
 </ul>
 </li>
-<li class="toctree-l2"><a class="reference internal" href="#thermodynamic-analysis">Thermodynamic analysis</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#thermodynamic-analysis">Thermodynamic analysis</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="#using-threads">Using threads</a></li>
+</ul>
+</li>
 <li class="toctree-l2"><a class="reference internal" href="#primer-design">Primer design</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="#workflow">Workflow</a></li>
 </ul>
@@ -196,6 +199,19 @@ used to define the parameters of the respective calculation:</p>
 <p>For finer grain control of analysis, use <a class="reference internal" href="api/thermoanalysis.html#module-primer3.thermoanalysis" title="primer3.thermoanalysis"><code class="xref py py-mod docutils literal notranslate"><span class="pre">primer3.thermoanalysis</span></code></a>.
 NOTE. camelCase methods are deprecated.  Please write all new code with
 <a class="reference internal" href="api/thermoanalysis.html#primer3.thermoanalysis.ThermoAnalysis" title="primer3.thermoanalysis.ThermoAnalysis"><code class="xref py py-class docutils literal notranslate"><span class="pre">primer3.thermoanalysis.ThermoAnalysis</span></code></a> snake case methods</p>
+<section id="using-threads">
+<h3>Using threads<a class="headerlink" href="#using-threads" title="Link to this heading"></a></h3>
+<p>The functions in <a class="reference internal" href="api/bindings.html#module-primer3.bindings" title="primer3.bindings"><code class="xref py py-mod docutils literal notranslate"><span class="pre">primer3.bindings</span></code></a> (such as <code class="docutils literal notranslate"><span class="pre">primer3.calc_tm</span></code> and
+<code class="docutils literal notranslate"><span class="pre">primer3.design_primers</span></code>) can be called from several threads. They share one
+<a class="reference internal" href="api/thermoanalysis.html#primer3.thermoanalysis.ThermoAnalysis" title="primer3.thermoanalysis.ThermoAnalysis"><code class="xref py py-class docutils literal notranslate"><span class="pre">primer3.thermoanalysis.ThermoAnalysis</span></code></a> instance, so the calls run one
+at a time.</p>
+<p>To run thermodynamic calculations in parallel, create one <code class="docutils literal notranslate"><span class="pre">ThermoAnalysis</span></code>
+instance per thread. Do not share an instance between threads: its arguments
+could change while another thread is calculating.</p>
+<p>Do not run a design that sets <code class="docutils literal notranslate"><span class="pre">PRIMER_THERMODYNAMIC_PARAMETERS_PATH</span></code> while other
+threads use their own <code class="docutils literal notranslate"><span class="pre">ThermoAnalysis</span></code> instances: it replaces the thermodynamic
+parameters of the whole process.</p>
+</section>
 </section>
 <section id="primer-design">
 <h2>Primer design<a class="headerlink" href="#primer-design" title="Link to this heading"></a></h2>
