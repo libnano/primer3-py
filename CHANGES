@@ -94,6 +94,8 @@
   files from the submodule, which replaces the old copies in
   `tests/input_files`, and skip them when the submodule is missing, as in the
   sdist. Removed the unused `tests/checkdatasets.py` and its 2018 data.
+- Declare the license as an SPDX expression (`GPL-2.0-or-later`) in the package
+  metadata. Building from source now needs `setuptools>=77.0.0`.
 
 ## Version 2.4.1 (December 31, 2026)
 
