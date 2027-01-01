@@ -41,7 +41,7 @@ def includes() -> list[str]:
     Returns:
         list of directories to include in egg/wheel during packaging
     '''
-    return [LOCAL_DIR, os.path.join(LOCAL_DIR, 'src', 'libprimer3')]
+    return [LOCAL_DIR, os.path.join(LOCAL_DIR, 'src', 'primer3', 'src')]
 
 
 # `try` block here allows __version__, etc to be available prior to

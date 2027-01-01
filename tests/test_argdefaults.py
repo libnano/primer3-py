@@ -28,8 +28,9 @@ import unittest
 from primer3 import argdefaults
 
 TEST_DIR = op.dirname(op.realpath(__file__))
-TEST_INPUT_DIR = op.join(TEST_DIR, 'input_files')
 PACKAGE_DIR = op.dirname(TEST_DIR)
+# The test inputs of the Primer3 submodule, which the sdist does not contain
+TEST_INPUT_DIR = op.join(PACKAGE_DIR, 'primer3', 'src', 'primer3', 'test')
 
 
 class TestDesignBindings(unittest.TestCase):
@@ -64,6 +65,10 @@ class TestDesignBindings(unittest.TestCase):
         _, result = argdefaults.unwrap('', '1,2,3,4 ; 5,6,,')
         self.assertEqual(result, ((1, 2, 3, 4), (5, 6, -1, -1)))
 
+    @unittest.skipUnless(
+        op.isdir(TEST_INPUT_DIR),
+        'the test files of the Primer3 submodule are not available',
+    )
     def test_roundtrip(self):
         '''
         Assert roundtrip conversion to dictionary works

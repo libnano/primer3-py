@@ -27,7 +27,7 @@ from typing import (
 )
 
 LOCAL_DIR = os.path.dirname(os.path.realpath(__file__))
-LIBPRIMER3_DIR = os.path.join(LOCAL_DIR, 'src', 'libprimer3')
+LIBPRIMER3_DIR = os.path.join(LOCAL_DIR, 'src', 'primer3', 'src')
 
 
 @dataclasses.dataclass()
@@ -45,7 +45,7 @@ class Primer3PyArguments:
     output_structure: bool = False
     salt_corrections_method: str = 'santalucia'
     salt_corrections_method_int: int = 1
-    max_nn_length: int = 60
+    max_nn_length: int = 36
     tm_method: str = 'santalucia'
     tm_method_int: int = 1
     temp_only: int = 0
@@ -95,12 +95,16 @@ def _wrap_path_fix(k: str, v: str) -> str:
         v: path value
 
     Returns:
-        absolute path
+        absolute path, or an empty string for an empty value, which means the
+        default (for example the built-in thermodynamic parameters)
 
     Raises:
         ValueError: path not found for key
     '''
+    if v == '':
+        return v
     if not os.path.isdir(v):
+        # Relative to the Primer3 source directory, also for '../'
         x = os.path.join(LIBPRIMER3_DIR, v)
     else:
         x = v
@@ -252,6 +256,9 @@ def unwrap(k: str, v: str) -> tuple[str, Any]:
     Returns
         Key, Value tuple where the value is correctly typed in python
     '''
+    if v == '':
+        # An empty value means that the tag is not set
+        return k, v
     rv = v
 
     def cond_int(s):
@@ -287,6 +294,30 @@ def unwrap(k: str, v: str) -> tuple[str, Any]:
 
 
 # ~~~~~~~ RUDIMENTARY PRIMER3 MAIN WRAPPER (see Primer3 docs for args) ~~~~~~ #
+def boulder_items(p3_args: dict[str, Any]) -> list[tuple[str, str]]:
+    '''Convert argument dictionary to the tags and values of a boulder record
+
+    Args:
+        p3_args: primer3 arguments
+
+    Returns:
+        List of the tags with their values as strings. A tag that can show up
+        more than once has one item per value.
+
+    Raises:
+        ValueError: a value cannot be converted
+    '''
+    items = []
+    for k, v in p3_args.items():
+        try:
+            for value in (v if k in TAGS_APPEND else (v,)):
+                _, rv = wrap(k, value)
+                items.append((k, f'{rv}'))
+        except (ValueError, TypeError):
+            raise ValueError(f'transform error: {k} | {v} | {type(v)}')
+    return items
+
+
 def format_boulder_io(p3_args: dict[str, Any]) -> bytes:
     '''Convert argument dictionary to boulder formatted bytes
 
@@ -296,21 +327,8 @@ def format_boulder_io(p3_args: dict[str, Any]) -> bytes:
     Returns:
         Boulder formatted byte string
     '''
-    out_list = []
-    for k, v in p3_args.items():
-        try:
-            if k in TAGS_APPEND:
-                for subvalue in v:
-                    _, rv = wrap(k, subvalue)
-                    out_list.append(f'{k}={rv}\n')
-            else:
-                _, rv = wrap(k, v)
-                out_list.append(f'{k}={rv}\n')
-        except (ValueError, TypeError):
-            raise ValueError(f'transform error: {k} | {v} | {type(v)}')
-    out_list.append('=\n')
-    boulder_str = ''.join(out_list)
-    return boulder_str.encode('utf8')
+    lines = [f'{k}={v}\n' for k, v in boulder_items(p3_args)]
+    return ''.join([*lines, '=\n']).encode('utf8')
 
 
 def parse_boulder_io(boulder_bytes: bytes) -> dict[str, str]:
@@ -347,8 +365,10 @@ def parse_multirecord_boulder_io(boulder_str: str) -> list[dict[str, str]]:
         list of dicts per record
     '''
     data_dict_list = []
-    for record in re.split('=\r?\n', boulder_str):
-        if record == '':
+    # A record ends with a line holding only '='; a tag can have an empty
+    # value, and the last line can lack the line end
+    for record in re.split(r'(?m)^=\r?$\n?', boulder_str):
+        if record.strip() == '':
             continue
         data_dict: dict[str, Any] = {}
         for line in record.split('\n'):

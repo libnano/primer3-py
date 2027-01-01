@@ -46,10 +46,27 @@ from primer3 import (  # type: ignore
 )
 
 DEFAULT_P3_ARGS = argdefaults.Primer3PyArguments()
+# The instance of the thread that imported this module. Each function below
+# sets its arguments on an instance and then calculates, so threads must not
+# share one: every other thread gets its own from `_thermo_analysis()`.
 THERMO_ANALYSIS = thermoanalysis.ThermoAnalysis()
-# THERMO_ANALYSIS is shared, and each call below sets its arguments before
-# using them, so concurrent calls need to be serialised.
-_THERMO_ANALYSIS_LOCK = threading.Lock()
+_THREAD_LOCAL = threading.local()
+_THREAD_LOCAL.thermo_analysis = THERMO_ANALYSIS
+
+
+def _thermo_analysis() -> thermoanalysis.ThermoAnalysis:
+    '''
+    Returns:
+        the ``ThermoAnalysis`` instance of the calling thread
+
+    '''
+    try:
+        return _THREAD_LOCAL.thermo_analysis
+    except AttributeError:
+        ta = thermoanalysis.ThermoAnalysis()
+        _THREAD_LOCAL.thermo_analysis = ta
+        return ta
+
 
 Str_Bytes_T = Union[str, bytes, object]
 
@@ -71,7 +88,7 @@ def calc_hairpin(
     **Note that the maximum length of ``seq`` is 60 bp.** This is a cap
     suggested by the Primer3 team as the longest reasonable sequence length for
     which a two-state NN model produces reliable results
-    (see ``primer3/src/libnano/thal.h:59``).
+    (see ``THAL_MAX_ALIGN`` in ``primer3/src/primer3/src/thal.h``).
 
     Args:
         seq: DNA sequence to analyze for hairpin formation
@@ -92,9 +109,10 @@ def calc_hairpin(
         :class:`RuntimeError`
 
     '''
-    with _THERMO_ANALYSIS_LOCK:
-        THERMO_ANALYSIS.set_thermo_args(**locals())
-        return THERMO_ANALYSIS.calc_hairpin(seq, output_structure).check_exc()
+    args = locals()
+    ta = _thermo_analysis()
+    ta.set_thermo_args(**args)
+    return ta.calc_hairpin(seq, output_structure).check_exc()
 
 
 def calcHairpin(
@@ -114,7 +132,7 @@ def calcHairpin(
     **Note that the maximum length of `seq` is 60 bp.** This is a cap suggested
     by the Primer3 team as the longest reasonable sequence length for which
     a two-state NN model produces reliable results
-    (see ``primer3/src/libnano/thal.h:59``).
+    (see ``THAL_MAX_ALIGN`` in ``primer3/src/primer3/src/thal.h``).
 
     Args:
         seq: DNA sequence to analyze for hairpin formation
@@ -135,9 +153,10 @@ def calcHairpin(
         :class:`RuntimeError`
 
     '''
-    with _THERMO_ANALYSIS_LOCK:
-        THERMO_ANALYSIS.set_thermo_args(**locals())
-        return THERMO_ANALYSIS.calcHairpin(seq, output_structure).check_exc()
+    args = locals()
+    ta = _thermo_analysis()
+    ta.set_thermo_args(**args)
+    return ta.calcHairpin(seq, output_structure).check_exc()
 
 
 def calc_homodimer(
@@ -155,7 +174,7 @@ def calc_homodimer(
     **Note that the maximum length of ``seq`` is 60 bp.** This is a cap imposed
     by Primer3 as the longest reasonable sequence length for which
     a two-state NN model produces reliable results (see
-    ``primer3/src/libnano/thal.h:59``).
+    ``THAL_MAX_ALIGN`` in ``primer3/src/primer3/src/thal.h``).
 
     Args:
         seq: DNA sequence to analyze for homodimer formation calculations
@@ -176,9 +195,10 @@ def calc_homodimer(
         :class:`RuntimeError`
 
     '''
-    with _THERMO_ANALYSIS_LOCK:
-        THERMO_ANALYSIS.set_thermo_args(**locals())
-        return THERMO_ANALYSIS.calc_homodimer(seq, output_structure).check_exc()
+    args = locals()
+    ta = _thermo_analysis()
+    ta.set_thermo_args(**args)
+    return ta.calc_homodimer(seq, output_structure).check_exc()
 
 
 def calcHomodimer(
@@ -198,7 +218,7 @@ def calcHomodimer(
     **Note that the maximum length of ``seq`` is 60 bp.** This is a cap imposed
     by Primer3 as the longest reasonable sequence length for which
     a two-state NN model produces reliable results (see
-    ``primer3/src/libnano/thal.h:59``).
+    ``THAL_MAX_ALIGN`` in ``primer3/src/primer3/src/thal.h``).
 
     Args:
         seq: DNA sequence to analyze for homodimer formation calculations
@@ -219,9 +239,10 @@ def calcHomodimer(
         :class:`RuntimeError`
 
     '''
-    with _THERMO_ANALYSIS_LOCK:
-        THERMO_ANALYSIS.set_thermo_args(**locals())
-        return THERMO_ANALYSIS.calcHomodimer(seq, output_structure).check_exc()
+    args = locals()
+    ta = _thermo_analysis()
+    ta.set_thermo_args(**args)
+    return ta.calcHomodimer(seq, output_structure).check_exc()
 
 
 def calc_heterodimer(
@@ -240,7 +261,7 @@ def calc_heterodimer(
     **Note that at least one of the two sequences must by <60 bp in length.**
     This is a cap imposed by Primer3 as the longest reasonable sequence length
     for which a two-state NN model produces reliable results (see
-    ``primer3/src/libnano/thal.h:59``).
+    ``THAL_MAX_ALIGN`` in ``primer3/src/primer3/src/thal.h``).
 
     Args:
         seq1: First DNA sequence to analyze for heterodimer formation
@@ -261,13 +282,14 @@ def calc_heterodimer(
         :class:`RuntimeError`
 
     '''
-    with _THERMO_ANALYSIS_LOCK:
-        THERMO_ANALYSIS.set_thermo_args(**locals())
-        return THERMO_ANALYSIS.calc_heterodimer(
-            seq1,
-            seq2,
-            output_structure,
-        ).check_exc()
+    args = locals()
+    ta = _thermo_analysis()
+    ta.set_thermo_args(**args)
+    return ta.calc_heterodimer(
+        seq1,
+        seq2,
+        output_structure,
+    ).check_exc()
 
 
 def calcHeterodimer(
@@ -288,7 +310,7 @@ def calcHeterodimer(
     **Note that at least one of the two sequences must by <60 bp in length.**
     This is a cap imposed by Primer3 as the longest reasonable sequence length
     for which a two-state NN model produces reliable results (see
-    ``primer3/src/libnano/thal.h:59``).
+    ``THAL_MAX_ALIGN`` in ``primer3/src/primer3/src/thal.h``).
 
     Args:
         seq1: First DNA sequence to analyze for heterodimer formation
@@ -309,13 +331,14 @@ def calcHeterodimer(
         :class:`RuntimeError`
 
     '''
-    with _THERMO_ANALYSIS_LOCK:
-        THERMO_ANALYSIS.set_thermo_args(**locals())
-        return THERMO_ANALYSIS.calcHeterodimer(
-            seq1,
-            seq2,
-            output_structure,
-        ).check_exc()
+    args = locals()
+    ta = _thermo_analysis()
+    ta.set_thermo_args(**args)
+    return ta.calcHeterodimer(
+        seq1,
+        seq2,
+        output_structure,
+    ).check_exc()
 
 
 def calc_end_stability(
@@ -334,7 +357,7 @@ def calc_end_stability(
     **Note that at least one of the two sequences must by <60 bp in length.**
     This is a cap imposed by Primer3 as the longest reasonable sequence length
     for which a two-state NN model produces reliable results (see
-   ``primer3/src/libnano/thal.h:59``).
+   ``THAL_MAX_ALIGN`` in ``primer3/src/primer3/src/thal.h``).
 
     Args:
         seq1: DNA sequence to analyze for 3' end  hybridization against the
@@ -355,9 +378,10 @@ def calc_end_stability(
         :class:`RuntimeError`
 
     '''
-    with _THERMO_ANALYSIS_LOCK:
-        THERMO_ANALYSIS.set_thermo_args(**locals())
-        return THERMO_ANALYSIS.calc_end_stability(seq1, seq2).check_exc()
+    args = locals()
+    ta = _thermo_analysis()
+    ta.set_thermo_args(**args)
+    return ta.calc_end_stability(seq1, seq2).check_exc()
 
 
 def calcEndStability(
@@ -378,7 +402,7 @@ def calcEndStability(
     **Note that at least one of the two sequences must by <60 bp in length.**
     This is a cap imposed by Primer3 as the longest reasonable sequence length
     for which a two-state NN model produces reliable results (see
-    ``primer3/src/libnano/thal.h:59``).
+    ``THAL_MAX_ALIGN`` in ``primer3/src/primer3/src/thal.h``).
 
     Args:
         seq1: DNA sequence to analyze for 3' end  hybridization against the
@@ -399,9 +423,10 @@ def calcEndStability(
         :class:`RuntimeError`
 
     '''
-    with _THERMO_ANALYSIS_LOCK:
-        THERMO_ANALYSIS.set_thermo_args(**locals())
-        return THERMO_ANALYSIS.calcEndStability(seq1, seq2).check_exc()
+    args = locals()
+    ta = _thermo_analysis()
+    ta.set_thermo_args(**args)
+    return ta.calcEndStability(seq1, seq2).check_exc()
 
 
 def calc_tm(
@@ -438,8 +463,10 @@ def calc_tm(
         annealing_temp_c: Actual annealing temperature of the PCR reaction
             in (C)
         temp_c: Simulation temperature for dG (Celsius)
-        max_nn_length: Maximum length for nearest-neighbor calcs
-        tm_method: Tm calculation method (breslauer or santalucia)
+        max_nn_length: Maximum length for nearest-neighbor calcs, at most 36.
+            Longer sequences use a formula based on the GC content.
+        tm_method: Tm calculation method (breslauer, santalucia or
+            santalucia_2004)
         salt_corrections_method: Salt correction method (schildkraut, owczarzy,
             santalucia)
 
@@ -447,9 +474,10 @@ def calc_tm(
         The melting temperature in degrees Celsius (float).
 
     '''
-    with _THERMO_ANALYSIS_LOCK:
-        THERMO_ANALYSIS.set_thermo_args(**locals())
-        return THERMO_ANALYSIS.calc_tm(seq)
+    args = locals()
+    ta = _thermo_analysis()
+    ta.set_thermo_args(**args)
+    return ta.calc_tm(seq)
 
 
 def calcTm(
@@ -488,8 +516,10 @@ def calcTm(
         annealing_temp_c: Actual annealing temperature of the PCR reaction
             in (C)
         temp_c: Simulation temperature for dG (Celsius)
-        max_nn_length: Maximum length for nearest-neighbor calcs
-        tm_method: Tm calculation method (breslauer or santalucia)
+        max_nn_length: Maximum length for nearest-neighbor calcs, at most 36.
+            Longer sequences use a formula based on the GC content.
+        tm_method: Tm calculation method (breslauer, santalucia or
+            santalucia_2004)
         salt_corrections_method: Salt correction method (schildkraut, owczarzy,
             santalucia)
 
@@ -497,9 +527,10 @@ def calcTm(
         The melting temperature in degrees Celsius (float).
 
     '''
-    with _THERMO_ANALYSIS_LOCK:
-        THERMO_ANALYSIS.set_thermo_args(**locals())
-        return THERMO_ANALYSIS.calcTm(seq)
+    args = locals()
+    ta = _thermo_analysis()
+    ta.set_thermo_args(**args)
+    return ta.calcTm(seq)
 
 
 # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ Tm-only aliases ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ #
@@ -560,13 +591,12 @@ def design_primers(
         BoulderIO output from ``primer3_main``)
 
     '''
-    with _THERMO_ANALYSIS_LOCK:
-        return THERMO_ANALYSIS.run_design(
-            global_args=global_args,
-            seq_args=seq_args,
-            misprime_lib=misprime_lib,
-            mishyb_lib=mishyb_lib,
-        )
+    return _thermo_analysis().run_design(
+        global_args=global_args,
+        seq_args=seq_args,
+        misprime_lib=misprime_lib,
+        mishyb_lib=mishyb_lib,
+    )
 
 
 def designPrimers(
@@ -593,10 +623,9 @@ def designPrimers(
 
     '''
     warnings.warn('Function deprecated please use "design_primers" instead')
-    with _THERMO_ANALYSIS_LOCK:
-        return THERMO_ANALYSIS.run_design(
-            global_args=global_args,
-            seq_args=seq_args,
-            misprime_lib=misprime_lib,
-            mishyb_lib=mishyb_lib,
-        )
+    return _thermo_analysis().run_design(
+        global_args=global_args,
+        seq_args=seq_args,
+        misprime_lib=misprime_lib,
+        mishyb_lib=mishyb_lib,
+    )

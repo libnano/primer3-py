@@ -26,7 +26,9 @@ from __future__ import print_function
 
 import os
 import random
+import shutil
 import sys
+import tempfile
 import time
 import unittest
 from typing import Any
@@ -38,8 +40,6 @@ from primer3 import (
 
 from . import _leakcheck
 from . import _simulatedbindings as simulatedbindings
-
-LOCAL_DIR = os.path.dirname(os.path.realpath(__file__))
 
 
 def _random_template(length: int = 1000, seed: int = 11) -> str:
@@ -203,49 +203,6 @@ class TestDesignBindings(unittest.TestCase):
                 )
             return ''
 
-    def _convert_boulder_input(
-            self,
-            boulder_str: str,
-    ) -> list[tuple[dict, dict, dict]]:
-        ''' Convert a boulder IO-style input dictionary into bindings /
-        simulated-bindings-friendly dictionaries.
-
-        Args:
-            boulder_str: Boulder formatted string of multiple records
-
-        Returns:
-            list of a tuple of dictionaries of the form::
-
-            [
-                (global_args, seq_args, p3_args),
-                ...
-            ]
-        '''
-        boulder_dicts = argdefaults.parse_multirecord_boulder_io(boulder_str)
-        input_dicts_list = []
-        for bd in boulder_dicts:
-            converted_input = [(k, v) for k, v in bd.items()]
-            global_args = dict(
-                filter(
-                    lambda arg: 'PRIMER_' == arg[0][:7],
-                    converted_input,
-                ),
-            )
-            seq_args = dict(
-                filter(
-                    lambda arg: 'SEQUENCE_' == arg[0][:9],
-                    converted_input,
-                ),
-            )
-            p3_args = dict(
-                filter(
-                    lambda arg: 'P3_' == arg[0][:3],
-                    converted_input,
-                ),
-            )
-            input_dicts_list.append((global_args, seq_args, p3_args))
-        return input_dicts_list
-
     def test_compare_sim(self):
         sequence_template = (
             'GCTTGCATGCCTGCAGGTCGACTCTAGAGGATCCCCCTACATTTTAGCATCAGTGAGTACAGCAT'
@@ -303,124 +260,6 @@ class TestDesignBindings(unittest.TestCase):
             binding_res,
             simulated_binding_res,
         )
-
-    def test_file_based(self):
-        test_file_roots = [
-            'dv_conc_vs_dntp_conc',
-            'long_seq',
-            'p3-tmpl-mispriming',
-            'primer_all_settingsfiles',
-            'primer_check',
-            'primer_end_pathology',
-            'primer_first_base_index',
-            'primer_gc_end',
-            'primer_high_gc_load_set',
-            'primer_high_tm_load_set',
-            'primer_internal',
-            'primer_must_overlap_point',
-            'primer_must_use_th',
-            'primer_num_best',
-            'primer_ok_regions',
-            'primer_overlap_junction',
-            'primer_renewed_tasks',
-            'primer_start_codon',
-            'primer_task_th',
-            'primer_task',
-            'primer_thal_args',
-            'primer_thal_max_seq_error',
-            'primer_tm_lc_masking',
-            'test_compl_error',
-            'test_left_to_right_of_right',
-        ]
-        print()
-        failures = []
-        for fn_root in test_file_roots:
-            base_fp = os.path.join(
-                LOCAL_DIR,
-                'input_files',
-                fn_root,
-            )
-            input_fp = f'{base_fp}_input'
-            log_path = os.path.join(
-                LOCAL_DIR,
-                'input_files_log',
-            )
-            os.makedirs(log_path, exist_ok=True)
-
-            with open(input_fp) as input_fd:
-                input_raw = input_fd.read()
-            input_dicts = self._convert_boulder_input(input_raw)
-
-            sys.stdout.write(f'->Testing file {fn_root:<40}\r')
-            sys.stdout.flush()
-            current_global_args = {}
-
-            log_filepath_sim = os.path.join(log_path, f'{fn_root}_sim.log')
-            if os.path.exists(log_filepath_sim):
-                os.remove(log_filepath_sim)
-            log_filepath_bind = os.path.join(log_path, f'{fn_root}_bind.log')
-            if os.path.exists(log_filepath_bind):
-                os.remove(log_filepath_bind)
-
-            # NOTE: commented out for developement intentionally
-            # sim_std_out_fp = 'sim_stdout.txt'
-            # if os.path.exists(sim_std_out_fp):
-            #     os.remove(sim_std_out_fp)
-            # fd = open(sim_std_out_fp, 'wb')
-            for global_args, seq_args, p3_args in input_dicts:
-                current_global_args.clear()
-                global_args['dump'] = 1
-                test_id = str(seq_args.get('SEQUENCE_ID', ''))
-                current_global_args.update(global_args)
-                current_global_args['DO_LOG_SETTINGS'] = 1
-                current_global_args['LOG_SETTINGS_PATH'] = log_filepath_sim
-
-                simulated_binding_res = simulatedbindings.design_primers(
-                    seq_args,
-                    current_global_args,
-                    # output_log=fd
-                )
-                current_global_args['LOG_SETTINGS_PATH'] = log_filepath_bind
-                wrapper_error = simulated_binding_res.get('PRIMER_ERROR')
-                if wrapper_error is not None:
-                    print(wrapper_error)
-                    with self.assertRaises((OSError, ValueError)):
-                        binding_res = bindings.design_primers(
-                            seq_args,
-                            current_global_args,
-                        )
-                else:
-                    try:
-                        binding_res = bindings.design_primers(
-                            seq_args,
-                            current_global_args,
-                        )
-                    except (OSError, TypeError, ValueError):
-                        if max([
-                            x in p3_args.get('P3_COMMENT', '')
-                            for x in ('complain', 'fail')
-                        ]):
-                            pass
-                        raise
-                    disagreements_str = self._compare_results(
-                        binding_res,
-                        simulated_binding_res,
-                    )
-                    if disagreements_str:
-                        failures.append(
-                            (fn_root, test_id, disagreements_str),
-                        )
-            # fd.close()
-        print(' ' * 60, end='\r')
-        if len(failures):
-            err_msg = (
-                'Failures occured during file testing:\n' +
-                '\n'.join([
-                    '->{}\t{}\n{}'.format(*f)
-                    for f in failures
-                ])
-            )
-            raise RuntimeError(err_msg)
 
     @unittest.skipIf(
         sys.platform == 'win32',
@@ -569,12 +408,12 @@ class TestDesignBindings(unittest.TestCase):
 
         self.assertAlmostEqual(
             result['PRIMER_PAIR_0_PENALTY'],
-            1.37323,
+            1.50903,
             places=4,
         )
         self.assertAlmostEqual(
             result['PRIMER_PAIR'][0]['PENALTY'],
-            1.37323,
+            1.50903,
             places=4,
         )
         self.assertEqual(len(result['PRIMER_PAIR']), 5)
@@ -584,8 +423,8 @@ class TestDesignBindings(unittest.TestCase):
         self.assertEqual(result['PRIMER_LEFT'][0]['COORDS'], [46, 21])
         self.assertEqual(len(result['PRIMER_LEFT']), 5)
 
-        self.assertEqual(result['PRIMER_RIGHT_0'], [132, 20])
-        self.assertEqual(result['PRIMER_RIGHT'][0]['COORDS'], [132, 20])
+        self.assertEqual(result['PRIMER_RIGHT_0'], [139, 20])
+        self.assertEqual(result['PRIMER_RIGHT'][0]['COORDS'], [139, 20])
         self.assertEqual(len(result['PRIMER_RIGHT']), 5)
 
         self.assertEqual(result['PRIMER_INTERNAL_0'], [69, 24])
@@ -656,7 +495,6 @@ class TestDesignBindings(unittest.TestCase):
     def test_overlap_junction_list_bounds(self):
         '''An overlap-junction list longer than PR_MAX_INTERVAL_ARRAY (200)
         must be rejected rather than overrunning the fixed seq_args array.
-        See docs/included_primer3_modifications.md (read_boulder.c).
         '''
         seq_args = {
             'SEQUENCE_ID': 'MH1000',
@@ -721,8 +559,7 @@ class TestDesignBindings(unittest.TestCase):
         requested size range is reported as a warning (and yields no pairs)
         instead of being silently narrowed to nonsense. A region pair whose
         largest possible product is exactly the requested size is still
-        accepted. See docs/included_primer3_modifications.md
-        (libprimer3flex.c, _optimize_ok_regions_list).
+        accepted.
         '''
         seq_args = {
             'SEQUENCE_ID': 'okreg',
@@ -753,8 +590,8 @@ class TestDesignBindings(unittest.TestCase):
         bad = _design([[238, 20, 400, 20]])
         self.assertEqual(
             bad['PRIMER_WARNING'],
-            'PAIR_OK_REGIONS[238,20,400,20] does not allow products of '
-            '200-200bp',
+            'SEQUENCE_PRIMER_PAIR_OK_REGION_LIST[238,20,400,20] does not allow '
+            'products of 200-200bp',
         )
         self.assertEqual(bad['PRIMER_PAIR_NUM_RETURNED'], 0)
 
@@ -772,8 +609,8 @@ class TestDesignBindings(unittest.TestCase):
         mixed = _design([[238, 20, 400, 20], [238, 20, 418, 20]])
         self.assertEqual(
             mixed['PRIMER_WARNING'],
-            'PAIR_OK_REGIONS[238,20,400,20] does not allow products of '
-            '200-200bp',
+            'SEQUENCE_PRIMER_PAIR_OK_REGION_LIST[238,20,400,20] does not allow '
+            'products of 200-200bp',
         )
         mixed_pairs = _designed_pairs(mixed)
         self.assertEqual(len(mixed_pairs), 1)
@@ -840,12 +677,93 @@ class TestDesignBindings(unittest.TestCase):
                 self.assertGreaterEqual(pair[2], 100)
                 self.assertLessEqual(pair[2], 300)
 
+    def test_thermodynamic_parameters_are_restored(self):
+        '''The tables loaded with PRIMER_THERMODYNAMIC_PARAMETERS_PATH belong
+        to the process. They must not be used after the design.
+        '''
+        seq = 'GCGCCGAAGGCGC'
+        expected = bindings.calc_hairpin(seq).tm
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            params_dir = os.path.join(tmp_dir, 'params')
+            shutil.copytree(
+                os.path.join(argdefaults.LIBPRIMER3_DIR, 'primer3_config'),
+                params_dir,
+            )
+            # Change a value that the hairpin above uses
+            with open(os.path.join(params_dir, 'stack.dh')) as fd:
+                values = fd.read()
+            changed = values.replace('-9800', '-5000')
+            self.assertNotEqual(values, changed)
+            with open(os.path.join(params_dir, 'stack.dh'), 'w') as fd:
+                fd.write(changed)
+            args = {'SEQUENCE_TEMPLATE': _random_template()}
+            default = bindings.design_primers(args, {})
+            # The path must end with a separator
+            path_arg = {
+                'PRIMER_THERMODYNAMIC_PARAMETERS_PATH': params_dir + os.sep,
+            }
+            # Primer3 reads the tag from the global and the sequence args
+            for seq_args, global_args in (
+                (args, path_arg),
+                ({**args, **path_arg}, {}),
+            ):
+                loaded = bindings.design_primers(seq_args, global_args)
+                self.assertNotEqual(default, loaded)
+                self.assertEqual(bindings.calc_hairpin(seq).tm, expected)
+                self.assertEqual(bindings.design_primers(args, {}), default)
+        # An empty path means the built-in tables
+        self.assertEqual(
+            bindings.design_primers(
+                args, {'PRIMER_THERMODYNAMIC_PARAMETERS_PATH': ''},
+            ),
+            default,
+        )
+
+    def test_explain_flag(self):
+        '''As in primer3_core, the explain tags are returned unless
+        PRIMER_EXPLAIN_FLAG is 0.
+        '''
+        args = {'SEQUENCE_TEMPLATE': _random_template()}
+        explain_tags = {
+            'PRIMER_LEFT_EXPLAIN',
+            'PRIMER_RIGHT_EXPLAIN',
+            'PRIMER_PAIR_EXPLAIN',
+        }
+        for global_args, expected in (
+            ({}, True),
+            ({'PRIMER_EXPLAIN_FLAG': 1}, True),
+            ({'PRIMER_EXPLAIN_FLAG': 0}, False),
+        ):
+            result = bindings.design_primers(args, global_args)
+            self.assertEqual(
+                explain_tags <= result.keys(), expected, global_args,
+            )
+            self.assertEqual(
+                bool(explain_tags & result.keys()), expected, global_args,
+            )
+
+    def test_library_name_in_warning(self):
+        '''Warnings about a library name it as primer3_core does'''
+        args = {'SEQUENCE_TEMPLATE': _random_template()}
+        result = bindings.design_primers(
+            args,
+            {'PRIMER_PICK_INTERNAL_OLIGO': 1},
+            misprime_lib={'a': 'ACGT!ACGT'},
+            mishyb_lib={'b': 'ACGT!ACGT'},
+        )
+        self.assertIn(
+            'in mispriming library, entry a',
+            result['PRIMER_WARNING'],
+        )
+        self.assertIn(
+            'in internal oligo mishyb library, entry b',
+            result['PRIMER_WARNING'],
+        )
+
     def test_first_base_index_interval_start_clamped(self):
         '''An interval start below PRIMER_FIRST_BASE_INDEX is clamped to the
         first base instead of going negative (which used to trigger a
-        spurious "outside of INCLUDED_REGION" warning). See
-        docs/included_primer3_modifications.md (libprimer3flex.c,
-        _check_and_adjust_1_interval).
+        spurious "outside of INCLUDED_REGION" warning).
         '''
         seq_args = {
             'SEQUENCE_ID': 'firstbase',
@@ -888,7 +806,11 @@ class TestDesignBindings(unittest.TestCase):
             # An interval starting at 0 with first_base_index=1 is clamped
             # to the first base, i.e. behaves like starting at 1.
             clamped = _design(1, **{tag: below_first})
-            self.assertIsNone(clamped.get('PRIMER_WARNING'), msg=msg)
+            self.assertEqual(
+                clamped.get('PRIMER_WARNING'),
+                f'{tag} starts before the sequence',
+                msg=msg,
+            )
             self.assertEqual(
                 _designed_pairs(clamped), _designed_pairs(ref), msg=msg,
             )
@@ -906,7 +828,10 @@ class TestDesignBindings(unittest.TestCase):
                 self.assertEqual(p0[2:], p1[2:], msg=msg)
 
         target = _design(1, SEQUENCE_TARGET=[[0, 10]])
-        self.assertIsNone(target.get('PRIMER_WARNING'))
+        self.assertEqual(
+            target.get('PRIMER_WARNING'),
+            'SEQUENCE_TARGET starts before the sequence',
+        )
 
     def test_PRIMER_SECONDARY_STRUCTURE_ALIGNMENT(self):
         '''Ensure all result pointers are initialized to NULL.

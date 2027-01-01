@@ -29,7 +29,7 @@ We use a fork-based development workflow:
 
 2. Clone your fork:
    ```console
-   $ git clone git@github.com:username/primer3-py.git
+   $ git clone --recurse-submodules git@github.com:username/primer3-py.git
    $ cd primer3-py
    ```
 

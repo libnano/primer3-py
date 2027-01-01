@@ -24,11 +24,10 @@ C integration of the low-level thermodynamic analysis bindings.
 
 '''
 # NOTE: `cdef extern from 'thal.h'` is not used here to prevent API
-# contamination.  Shadow structs are used instead.
+# contamination.  These structs are used instead.
 
 # Shadow struct for primer3 `thal.h` `thal_args`
 ctypedef struct p3_thal_args_t:
-    # int debug                 # if non zero, print debugging info to stderr
     int type  # type of thermodynamic alignment
     int maxLoop               # maximum size of loop to consider in calcs
     double mv                 # [ ] of monovalent cations (mM)
@@ -36,21 +35,21 @@ ctypedef struct p3_thal_args_t:
     double dntp               # [ ] of dNTPs (mM)
     double dna_conc           # [ ] of oligos (nM)
     double temp               # temp at which hairpins will be calculated
-    # int temponly              # print only temp to stderr
     int dimer                 # if non-zero dimer structure is calculated
+    double dmso_conc          # [ ] of DMSO (%)
+    double dmso_fact          # DMSO correction factor
+    double formamide_conc     # [ ] of formamide (mol/l)
 
 
-# Shadow struct for primer3 `thal.h` `thal_results`
+# The results in primer3 `thal.h` `thal_results`
 ctypedef struct p3_thal_results_t:
     char msg[255]
-    int no_structure # Added no structure (1 if no structure found)
     double temp
-    double ds # Added entropy value
-    double dh # Added enthalpy value
-    double dg # Added gibbs free energy value
+    double dg  # Gibbs free energy
+    double ds  # entropy
+    double dh  # enthalpy
     int align_end_1
     int align_end_2
-    char* sec_struct
 
 
 cdef class ThermoResult:
@@ -63,7 +62,7 @@ cdef class _ThermoAnalysis:
     cdef:
         p3_thal_args_t thalargs
         int eval_mode
-        public int max_nn_length
+        int _max_nn_length
         public int _tm_method
         public object _tm_methods_int_dict
 
@@ -75,33 +74,31 @@ cdef class _ThermoAnalysis:
         public double formamide_conc
         public double annealing_temp_c
 
-        # NOTE: these two attributes are void* pointers remove the need for
-        # `cdef extern from 'libprimer3.h'` in this file.
-        # p3_global_settings* global_settings_data
-        void* global_settings_data
-        # seq_args_t* sequence_args_data
-        void* sequence_args_data
+    cdef inline ThermoResult _run_thal(
+            _ThermoAnalysis self,
+            unsigned char* s1,
+            unsigned char* s2,
+            int alignment_type,
+            bint output_structure,
+    )
 
     cdef inline ThermoResult calc_heterodimer_c(
             _ThermoAnalysis self,
             unsigned char* s1,
             unsigned char* s2,
             bint output_structure,
-            char* c_ascii_structure,
     )
 
     cdef inline ThermoResult calc_homodimer_c(
             _ThermoAnalysis self,
             unsigned char* s1,
             bint output_structure,
-            char* c_ascii_structure,
     )
 
     cdef inline ThermoResult calc_hairpin_c(
             _ThermoAnalysis self,
             unsigned char* s1,
             bint output_structure,
-            char* c_ascii_structure,
     )
 
     cdef inline ThermoResult calc_end_stability_c(
